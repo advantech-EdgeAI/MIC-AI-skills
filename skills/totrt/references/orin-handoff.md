@@ -20,8 +20,8 @@ Reclone or copy the Edge-LLM **source** v0.11.1 (`TensorRT-Edge-LLM/`, minus bui
 ## 2. Build Edge-LLM on the Orin (with the patch)
 
 ```bash
-git clone <repo> TensorRT-Edge-LLM && cd TensorRT-Edge-LLM
-git checkout v0.11.1
+git clone https://github.com/NVIDIA/TensorRT-Edge-LLM.git TensorRT-Edge-LLM && cd TensorRT-Edge-LLM
+git checkout v0.11.1 && git submodule update --init --recursive
 git apply /path/to/split-prefill-profile-v0.11.1.patch   # 3 files: builder/llmBuilder.{h,cpp}, runtime/exec/engineExecutor.cpp
 cmake -B build-orin -DEMBEDDED_TARGET=jetson-orin -DTRT_PACKAGE_DIR=/usr
 cmake --build build-orin -j"$(nproc)"

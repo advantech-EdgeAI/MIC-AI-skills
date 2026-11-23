@@ -10,10 +10,10 @@ metadata:
 # TensorRT engines with TensorRT Edge-LLM
 
 This skill turns a model into TensorRT engines and makes them fast. Quantization is `/modelopt`'s
-job; this skill starts from its checkpoint (or from a BF16 model for an FP16 engine). Everything
-here was run end to end on a Jetson AGX Thor with Qwen3.8-27B: a hybrid GatedDeltaNet +
+job; this skill starts from its checkpoint (or from a BF16 model for an FP16 engine). The
+measurements here come from a Jetson AGX Thor with Qwen3.8-27B: a hybrid GatedDeltaNet +
 full-attention VLM with an MTP head, INT8 SmoothQuant and INT4 AWQ, Edge-LLM **v0.11.1**,
-TensorRT 10.16.2.
+TensorRT 10.16.2. The workflow has also been verified on x86-64.
 
 Why Edge-LLM and not TensorRT-LLM: TensorRT-LLM has no Orin / JetPack 7 build, and for GDN models
 (Qwen3.5/3.8) only its PyTorch runtime works, with no engine path. Edge-LLM supports Thor, Orin,
@@ -51,9 +51,36 @@ Precision limits by platform:
 
 ## Step 1: Export ONNX (container)
 
-Use the `edgellm` container from `/modelopt`:
+Create the `edgellm` container (separate from `/modelopt`'s `modelopt` container):
 - image `vllm/vllm-openai:v0.27.1-ubuntu2404` (the wheel needs glibc 2.39);
 - `pip install "tensorrt-edgellm[tools]==0.11.1" flash-linear-attention==0.6.0`.
+
+```bash
+docker run -d --name edgellm <gpu-flags> --ipc=host --entrypoint sleep \
+  -v <host-output-dir>:/workspace/out -v <host-hf-cache-dir>:/root/.cache/huggingface \
+  -e HF_TOKEN -w /workspace vllm/vllm-openai:v0.27.1-ubuntu2404 infinity
+docker exec edgellm pip install "tensorrt-edgellm[tools]==0.11.1" flash-linear-attention==0.6.0
+docker exec edgellm trtedge quantize --help
+```
+
+`<gpu-flags>` is `--gpus '"device=<N>"'` on x86, `--runtime=nvidia --gpus all` on Jetson.
+
+**Quantize (skip for an FP16 engine).** `hf_ptq.py` exports from `/modelopt` are for vLLM. For
+INT8 / INT4 engines, quantize from the BF16 model here:
+
+```bash
+docker exec edgellm trtedge quantize llm --model-dir <BF16 snapshot path> \
+  --output-dir /workspace/out/<ckpt> --quantization <int8_sq|int4_awq|fp8|nvfp4>
+```
+
+- Leave out `--kv-cache-quantization` to keep the KV cache FP16.
+- Calibration defaults to 512 samples of `cnn_dailymail`; change it with `--num-samples` and
+  `--text-dataset` (`cnn_dailymail` or `wikitext`). For an offline run, point
+  `EDGELLM_QUANT_DATASET_<NAME>` at a cached copy.
+- If the MTP weights are in another checkpoint, pass `--mtp-draft-dir`.
+- NVIDIA's docs recommend running this on an x86 GPU host. The checkpoint can then be exported and
+  the ONNX copied to the target.
+- The flags above are from the v0.11.1 CLI and docs; check accuracy against BF16 afterwards.
 
 ```bash
 docker exec -e HF_HUB_OFFLINE=1 edgellm bash -lc \
@@ -70,7 +97,7 @@ docker exec edgellm chown -R $(id -u):$(id -g) /workspace/out/<ckpt>-onnx
 - `--target-sm` only matters for NVFP4. INT8 / INT4 ONNX works on any target.
 - For an FP16 engine, export the BF16 checkpoint directly.
 - A `/modelopt` checkpoint from `hf_ptq.py` is not an Edge-LLM checkpoint. For INT8 / INT4,
-  quantize with `trtedge quantize llm` instead (see `/modelopt`), then export.
+  quantize with `trtedge quantize llm` instead (above), then export.
 
 ## Step 2: Build the Edge-LLM runtime on the target (host)
 
@@ -84,7 +111,11 @@ cmake .. -DCMAKE_BUILD_TYPE=Release -DTRT_PACKAGE_DIR=/usr \
 make -j$(nproc)
 ```
 
-- For an x86 GPU, drop the toolchain and target flags.
+- For an x86 GPU, replace the `cmake` line with (`<SM>` = compute capability without the dot, e.g. `86`, `89`, `120`):
+  ```bash
+  cmake .. -DCMAKE_BUILD_TYPE=Release -DTRT_PACKAGE_DIR=<TensorRT dir> \
+    -DCUDA_CTK_VERSION=<CUDA version> -DCUTE_DSL_ARTIFACT_TAG=sm_<SM> -DENABLE_CUTE_DSL=ALL
+  ```
 - Every build and run needs `EDGELLM_PLUGIN_PATH=<build>/libNvInfer_edgellm_plugin.so`.
 
 ## Step 3: Build and measure

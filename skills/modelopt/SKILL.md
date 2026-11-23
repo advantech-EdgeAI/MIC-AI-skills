@@ -1545,6 +1545,8 @@ to start and stop it), the comparison table against BF16, which
 vLLM kernel to use, the platform (and on Jetson the image and power mode), and
 anything that couldn't be verified. If the user wants
 a TensorRT engine, the next step is `/totrt <host-output-dir>/<model-name>-<qformat>`.
+For INT8/INT4 Edge-LLM engines, `/totrt` quantizes again from the BF16 model with
+`trtedge quantize`, so give it the original model path instead of this export.
 Leave the `modelopt` container running (idle) for next time and stop the
 serving container (`docker stop vllm-serve`, or `./launch_vllm.sh stop`); don't
 remove it, per the no-`--rm` rule above.
