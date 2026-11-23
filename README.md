@@ -11,7 +11,7 @@ Agent skills are instructions plus helper scripts that a coding agent (Claude Co
 | [modelopt](skills/modelopt/SKILL.md) | Quantize an LLM or VLM with NVIDIA Model Optimizer, serve it with vLLM, and compare speed and accuracy against BF16. |
 | [totrt](skills/totrt/SKILL.md) | Build TensorRT engines with TensorRT Edge-LLM, and tune kernels for short and long prefill. |
 
-Both cover Jetson AGX Thor, Jetson AGX Orin and x86-64 discrete GPUs. Results in the skills name the device they were measured on. `totrt` was verified only on AGX Thor; Orin and x86 are not measured yet.
+Both cover Jetson AGX Thor, Jetson AGX Orin and x86-64 discrete GPUs. Results in the skills name the device they were measured on. `totrt` was verified on AGX Thor and x86-64; Orin is not measured yet.
 
 ## Installation
 
