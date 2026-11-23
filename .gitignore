@@ -1,0 +1,13 @@
+.DS_Store
+.vscode/
+.idea/
+*.swp
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+*.log
+.claude/
+.cursor/
+.codex/
