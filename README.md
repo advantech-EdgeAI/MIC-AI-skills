@@ -13,6 +13,26 @@ Agent skills are instructions plus helper scripts that a coding agent (Claude Co
 
 Both cover Jetson AGX Thor, Jetson AGX Orin and x86-64 discrete GPUs. Results in the skills name the device they were measured on. `totrt` was verified on AGX Thor and x86-64; Orin is not measured yet.
 
+## Prerequisites
+
+Install these on the host before using a skill. Python packages (ModelOpt, vLLM, torch, transformers, `tensorrt-edgellm`) are installed inside Docker containers by the skills, so do not install them on the host.
+
+| Requirement | `modelopt` | `totrt` | Notes |
+|---|---|---|---|
+| NVIDIA GPU + driver | required | required | x86-64: driver 580+ for the default `vllm/vllm-openai:v0.32.0` (CUDA 13.0). Older drivers need an older vLLM tag. |
+| JetPack (Jetson only) | required | required | JetPack 7 (L4T R38+) for AGX Thor; JetPack 6 (L4T R36) for AGX Orin. The driver comes with JetPack. |
+| Docker Engine | required | required | Your user must be in the `docker` group (`sudo usermod -aG docker $USER`, then log in again). |
+| NVIDIA Container Toolkit | required | required | Register it with `sudo nvidia-ctk runtime configure --runtime=docker`. Comes with JetPack on Jetson. |
+| Hugging Face token | optional | optional | Set `HF_TOKEN` in the environment only for gated or private models. |
+| Free disk space | required | required | About 2 bytes/param for BF16 weights plus the export. vLLM images are 10-33 GB each. On Jetson, put weights and Docker's image store on NVMe or an SSD, not the root partition. |
+| `curl` | required | - | Used for the server checks and the bundled benchmark scripts. |
+| TensorRT, with `trtexec` and Python bindings | - | required | Installed on the host, not in a container. Used to build the Edge-LLM runtime, run `trtexec` and the profiling scripts. Jetson: provided by JetPack; check with `dpkg -l \| grep nvinfer`, and install `nvidia-jetpack` if missing. x86-64: install it yourself. ONNX export runs in a container and does not need it. |
+| CMake, `make`, a C++ toolchain, `git` | - | required | Used to build the TensorRT Edge-LLM runtime (`llm_build`, `llm_inference`) on the target device. |
+| CUDA Toolkit (`nvcc`) | - | required | Used for the Edge-LLM build. The version must match the `-DCUDA_CTK_VERSION` in `totrt`. |
+| Python 3 on the host | scripts only | scripts only | `modelopt` scripts that talk to the server need `requests`/`aiohttp`. `totrt` profiling scripts need `tensorrt`, `numpy` and `onnx`. |
+
+`totrt` builds engines on the device that will run them. If that device is not the machine you work on, `totrt` hands over the ONNX files and the exact build commands instead.
+
 ## Installation
 
 ```bash
@@ -39,8 +59,6 @@ Ask the agent in plain language, or name the skill:
 /modelopt quantize Qwen/Qwen2.5-3B-Instruct to FP8
 /totrt build a TensorRT engine from <checkpoint>
 ```
-
-`modelopt` needs Docker and the NVIDIA Container Toolkit. `totrt` also needs TensorRT on the target device.
 
 ## Repository Layout
 
