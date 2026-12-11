@@ -23,7 +23,8 @@ Same rules as `/modelopt`:
 - Python steps run in a Docker container, never in the host's Python. No `docker run --rm`.
 - The Edge-LLM C++ runtime (`llm_build`, `llm_inference`) is a native build against the host's
   JetPack TensorRT, like `trtexec`. It lives in a source tree and isn't a package install.
-- Downloads are authenticated; nothing is downloaded anonymously.
+- `HF_TOKEN` is only needed for gated or private models (ones you must request access to);
+  public models download without it.
 - Once inputs are confirmed, run end to end without asking "proceed?".
 
 ## Step 0: Confirm inputs (one round)
