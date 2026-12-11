@@ -1,5 +1,10 @@
 # Orin handoff: Qwen3.8-27B INT8 SQ + MTP split-prefill engine
 
+Check the Orin's JetPack first (`cat /etc/nv_tegra_release`: R36 = JetPack 6, R38+ = JetPack 7);
+it's whatever the user installed. This handoff was written for JetPack 7.2. On JetPack 6
+(CUDA 12.6, older TensorRT) build against the CUDA and TensorRT that are installed, and note
+that `profile_engine_layers.py` loads `libcudart.so.13`, so it won't run there as is.
+
 Target: Jetson AGX Orin 64 GB, JetPack 7.2 (CUDA 13.x, TRT 10.16 aarch64), batch 1,
 input/KV 65536, FP16 KV, MTP=3, split prefill at 4096. Built **on the Orin** —
 engines don't move between GPUs.

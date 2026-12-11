@@ -73,7 +73,8 @@ x86:
 - **Orin:** with no FP8/FP4 compute, every 4-bit format is a footprint and
   bandwidth win only. `w4a16_nvfp4` (Marlin) is the one to recommend. FP8
   also runs weight-only (FP8 Marlin) and so mainly halves memory. Orin is
-  usually also on JetPack 6 (CUDA 12.x), which changes the image (Step 1).
+  on JetPack 6 (CUDA 12.x) or JetPack 7 (CUDA 13), whichever the user installed;
+  the L4T release above tells you, and it decides the image (Step 1).
 - **Memory:** the model must fit in the shared pool next to the OS. BF16
   calibration holds the full BF16 model plus activations (27B ≈ 54GB+) in the
   same RAM that serving needs later, so quantization and serving can't run at

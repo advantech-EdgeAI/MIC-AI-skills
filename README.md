@@ -20,7 +20,7 @@ Install these on the host before using a skill. Python packages (ModelOpt, vLLM,
 | Requirement | `modelopt` | `totrt` | Notes |
 |---|---|---|---|
 | NVIDIA GPU + driver | required | required | x86-64: driver 580+ for the default `vllm/vllm-openai:v0.32.0` (CUDA 13.0). Older drivers need an older vLLM tag. |
-| JetPack (Jetson only) | required | required | JetPack 7 (L4T R38+) for AGX Thor; JetPack 6 (L4T R36) for AGX Orin. The driver comes with JetPack. |
+| JetPack (Jetson only) | required | required | JetPack 7 (L4T R38+) for AGX Thor. AGX Orin works with whichever JetPack is installed: JetPack 6 (L4T R36, CUDA 12.6) or JetPack 7 (CUDA 13); check `/etc/nv_tegra_release`. The driver comes with JetPack. |
 | Docker Engine | required | required | Your user must be in the `docker` group (`sudo usermod -aG docker $USER`, then log in again). |
 | NVIDIA Container Toolkit | required | required | Register it with `sudo nvidia-ctk runtime configure --runtime=docker`. Comes with JetPack on Jetson. |
 | Hugging Face token | optional | optional | Set `HF_TOKEN` in the environment only for gated or private models. |

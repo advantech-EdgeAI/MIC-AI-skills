@@ -104,9 +104,9 @@ against 22 minutes for the first download of the GR00T lock (15GB venv).
   - torch is a multi-GB download, so tell the user the size from the dry-run
     before installing.
   - **Jetson:** Thor (JetPack 7) is SBSA, so the regular aarch64 `cu130`
-    wheels from `download.pytorch.org/whl/cu130` work. Orin (JetPack 6) needs
-    Jetson wheels from `https://pypi.jetson-ai-lab.io/jp6/cu126` (Thor's
-    equivalent: `/jp7/cu130`). A plain PyPI torch on Orin imports fine but
+    wheels from `download.pytorch.org/whl/cu130` work. Orin needs Jetson
+    wheels for its JetPack: `https://pypi.jetson-ai-lab.io/jp6/cu126` on
+    JetPack 6, `/jp7/cu130` on JetPack 7 (Thor's index too). A plain PyPI torch on Orin imports fine but
     reports `torch.cuda.is_available() == False`. Re-run the Step 1 matmul
     check inside the venv.
 - **Pin exactly, never open-ended.** Use `transformers==4.57.3`, not

@@ -10,9 +10,11 @@ fallback is `v0.27.1`).
 
 **Jetson:** the driver comes with JetPack, not from a driver package, and
 can't be upgraded on its own. JetPack 7 (L4T R38+, Thor; this one reports
-driver 595 / CUDA 13.2) runs CUDA 13.0 images. JetPack 6 (L4T R36, Orin) is
-CUDA 12.6 and can't run the CUDA 13 images (`v0.32.0` or `v0.27.1`). There,
-use a Jetson build of vLLM for
+driver 595 / CUDA 13.2) runs CUDA 13.0 images. Orin can be on either
+JetPack; go by what `/etc/nv_tegra_release` says (Step 0). On JetPack 7 it
+takes the CUDA 13 images like Thor (the preflight below decides). JetPack 6
+(L4T R36) is CUDA 12.6 and can't run the CUDA 13 images (`v0.32.0` or
+`v0.27.1`). There, use a Jetson build of vLLM for
 JetPack 6 (e.g. from `jetson-containers` / `dustynv/vllm:*-r36.*`) and check
 that its torch is ≥2.8 for ModelOpt 0.45 (older ones need ModelOpt 0.43,
 see Step 1b). The toolkit and `nvidia` runtime come with JetPack
