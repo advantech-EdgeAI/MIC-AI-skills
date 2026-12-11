@@ -112,9 +112,15 @@ git checkout v0.11.1 && git submodule update --init --recursive    # same versio
 mkdir -p build && cd build
 cmake .. -DCMAKE_BUILD_TYPE=Release -DTRT_PACKAGE_DIR=/usr \
   -DCMAKE_TOOLCHAIN_FILE=cmake/aarch64_linux_toolchain.cmake \
-  -DEMBEDDED_TARGET=<jetson-thor|jetson-orin|igx-thor|gb10> -DCUDA_CTK_VERSION=13.2 -DENABLE_CUTE_DSL=ALL
+  -DEMBEDDED_TARGET=<jetson-thor|jetson-orin|igx-thor|gb10> -DCUDA_CTK_VERSION=<installed CUDA> -DENABLE_CUTE_DSL=ALL
 make -j$(nproc)
 ```
+
+- Keep the toolchain file: it is what applies `EMBEDDED_TARGET` (GPU arch, CUDA dir). Without it
+  the build silently takes the x86 defaults.
+- `<installed CUDA>` is the version `nvcc --version` reports (13.2 on the Thor measured here; 12.6
+  on JetPack 6). The toolchain's defaults (13.0 Thor, 12.6 Orin) pick the CUDA dir, so a wrong
+  version points the build at the wrong toolkit.
 
 - For an x86 GPU, replace the `cmake` line with (`<SM>` = compute capability without the dot, e.g. `86`, `89`, `120`):
   ```bash

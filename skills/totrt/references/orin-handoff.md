@@ -28,14 +28,23 @@ Reclone or copy the Edge-LLM **source** v0.11.1 (`TensorRT-Edge-LLM/`, minus bui
 git clone https://github.com/NVIDIA/TensorRT-Edge-LLM.git TensorRT-Edge-LLM && cd TensorRT-Edge-LLM
 git checkout v0.11.1 && git submodule update --init --recursive
 git apply /path/to/split-prefill-profile-v0.11.1.patch   # 3 files: builder/llmBuilder.{h,cpp}, runtime/exec/engineExecutor.cpp
-cmake -B build-orin -DEMBEDDED_TARGET=jetson-orin -DTRT_PACKAGE_DIR=/usr
+nvcc --version | tail -2   # the installed CUDA, e.g. 12.6 on JetPack 6, 13.x on JetPack 7
+cmake -B build-orin -DCMAKE_BUILD_TYPE=Release -DTRT_PACKAGE_DIR=/usr \
+  -DCMAKE_TOOLCHAIN_FILE=cmake/aarch64_linux_toolchain.cmake \
+  -DEMBEDDED_TARGET=jetson-orin -DCUDA_CTK_VERSION=<installed CUDA> -DENABLE_CUTE_DSL=ALL
 cmake --build build-orin -j"$(nproc)"
 ```
 
-`jetson-orin` sets `CMAKE_CUDA_ARCHITECTURES 87` and, with CUDA ≥ 13, the
-`sbsa-linux` toolkit dir (checked in `cmake/aarch64_linux_toolchain.cmake:80`);
-it also adds `TRT_EDGELLM_CUDA_LIBRARY_T_COMPAT` (CMakeLists.txt:161). No other
-flags were needed on Thor (`-DEMBEDDED_TARGET=jetson-thor -DTRT_PACKAGE_DIR=/usr`).
+These are the SKILL.md Step 2 flags with `jetson-orin`. Why each matters, from the v0.11.1 sources
+(read, not yet built on an Orin):
+- `-DCMAKE_TOOLCHAIN_FILE` is what applies `EMBEDDED_TARGET`: the toolchain file sets
+  `CMAKE_CUDA_ARCHITECTURES 87`, the CUDA dir and `AARCH64_BUILD`. `CMakeLists.txt` doesn't load it
+  itself. Without it, `jetson-orin` only adds `TRT_EDGELLM_CUDA_LIBRARY_T_COMPAT` and the build
+  takes the x86 defaults (`80;86;89;90…`, `/usr/local/cuda-12.8`).
+- `-DCUDA_CTK_VERSION`: for `jetson-orin` the toolchain file defaults to 12.6 and picks the
+  `aarch64-linux` CUDA dir. On JetPack 7 (CUDA 13) pass the real version so it uses `sbsa-linux`.
+- `-DENABLE_CUTE_DSL=ALL`: the default is `fmha` only; `ALL` also builds the `gdn` kernels this
+  hybrid GatedDeltaNet model uses.
 
 ## 3. Build the engine
 
