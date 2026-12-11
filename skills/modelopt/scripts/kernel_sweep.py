@@ -180,6 +180,8 @@ def main():
             sh(f"docker cp {HERE / f} {a.client_container}:/tmp/kernel_sweep/{f}")
         a.bridge_gw = sh("docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}'").stdout.strip()
 
+    if sh(f"ss -ltn 2>/dev/null | grep -q ':{a.port} '").returncode == 0:
+        sys.exit(f"port {a.port} is already in use; pass a free --port")
     print("== default run")
     default = serve_and_measure(a, [], "default")
     if default["error"]:

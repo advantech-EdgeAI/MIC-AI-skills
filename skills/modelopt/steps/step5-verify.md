@@ -33,7 +33,9 @@ HF_DATASETS_CACHE=<scratch dir> python3 <skill-dir>/scripts/ppl.py --url http://
 ```
 
 - `bench.py` prints single-request and 8-concurrent throughput (256 tokens,
-  `ignore_eos`). Single-request timing alone understates what batching gets.
+  `ignore_eos`) as the median of `--repeat` runs (default 3) with min..max, so
+  you can see whether a gap is bigger than the noise. Single-request timing
+  alone understates what batching gets.
 - `ppl.py` scores prompt tokens via `echo` + `logprobs` on `/v1/completions`,
   so it measures the real serving path, kernels included.
 - Both need `requests`, `datasets` and `aiohttp`. If the host's Python doesn't

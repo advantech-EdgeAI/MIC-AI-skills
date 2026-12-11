@@ -3,7 +3,7 @@
 # opt=<OPT> (min 1, max 32768) and time it at M=4096 and M=32768. Per-GEMM time = median / G.
 #   trt_opt_shape_bench.sh <onnx dir> <work dir> <opt...>   -> <work dir>/opt_shape.csv
 ONNX=$1; W=$2; shift 2; mkdir -p $W
-TRTEXEC=/usr/src/tensorrt/bin/trtexec
+TRTEXEC=${TRTEXEC:-$(command -v trtexec || echo /usr/src/tensorrt/bin/trtexec)}  # override with TRTEXEC=...
 [ -f $W/opt_shape.csv ] || echo "shape,opt,M,G,us,tactic" > $W/opt_shape.csv
 for OPT in "$@"; do
 for f in $ONNX/*.onnx; do

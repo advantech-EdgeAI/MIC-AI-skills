@@ -50,6 +50,8 @@ def requantize(q, w_scale, pqs, group):
     w *= w_scale.cuda().float().repeat_interleave(group, dim=1)
     w *= pqs.cuda().float().reshape(1, -1)  # de-smooth: stored W is W*diag(s)^-1
     out, k = w.shape
+    if k % group:
+        sys.exit(f"in_features {k} is not a multiple of group_size {group}")
     wg = w.reshape(out, k // group, group)
     # compressed-tensors symmetric scale: max(max/7, -min/8) per (row, group)
     scale = torch.maximum(wg.amax(2) / 7.0, (-wg.amin(2)) / 8.0).clamp(min=1e-12)

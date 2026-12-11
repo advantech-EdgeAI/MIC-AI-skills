@@ -10,6 +10,7 @@
 #          cursor -> ~/.cursor/skills
 # Existing entries are never deleted: without --force they are skipped, with
 # --force they are moved to <root>/../skills-backup/<name>.<timestamp>.
+# Exit status 1 means at least one differing entry was skipped; up-to-date entries are fine.
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -20,7 +21,7 @@ while [ $# -gt 0 ]; do
     --targets=*) TARGETS=${1#*=}; shift ;;
     --copy) MODE=copy; shift ;;
     --force) FORCE=1; shift ;;
-    -h|--help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -42,6 +43,9 @@ for root in "${ROOTS[@]}"; do
     src=${src%/}; name=$(basename "$src"); dst=$root/$name
     if [ "$MODE" = symlink ] && [ -L "$dst" ] && [ "$(readlink "$dst")" = "$src" ]; then
       echo "  = $name (already linked)"; continue
+    fi
+    if [ "$MODE" = copy ] && [ -d "$dst" ] && [ ! -L "$dst" ] && diff -rq "$src" "$dst" >/dev/null 2>&1; then
+      echo "  = $name (already copied, identical)"; continue
     fi
     if [ -e "$dst" ] || [ -L "$dst" ]; then
       if [ "$FORCE" -eq 0 ]; then

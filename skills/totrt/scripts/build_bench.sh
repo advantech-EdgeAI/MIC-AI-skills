@@ -8,6 +8,7 @@
 # --mtp N     spec_base + spec_draft (export needs --mtp); runs with N draft tokens, verify N+1
 # --visual    also build visual/ (128..4096 image tokens per request, 1024 per image)
 # --detailed  llm_build --profiling-detailed, so profile_engine_layers.py can name each kernel
+# Memory: Jetson logs system RAM (unified memory); a discrete GPU logs card GPU=<index> (default 0).
 set -o pipefail
 BATCH=1; INLEN=65536; KV=65536; MTP=0; VISUAL=0; DETAILED=""; BENCH=()
 while [ $# -gt 0 ]; do case $1 in
@@ -22,11 +23,18 @@ BIN=$EDGELLM_BUILD/examples
 mkdir -p $E/bench
 pgrep -f "examples/(llm|multimodal)/(llm|visual)_build" >/dev/null && { echo "another engine build is running"; exit 1; }
 
-memwatch() { ( while true; do free -m | awk 'NR==2{print $3}'; sleep 2; done ) > $1 & echo $!; }
+# Jetson: GPU memory is system memory, so `free` is the number that matters. Discrete GPU: watch the
+# card itself (GPU=<index>, default 0, as nvidia-smi numbers it).
+if [ -f /etc/nv_tegra_release ]; then
+  MEMLABEL="sys used"; memnow() { free -m | awk 'NR==2{print $3}'; }
+else
+  MEMLABEL="GPU ${GPU:-0} used"; memnow() { nvidia-smi -i "${GPU:-0}" --query-gpu=memory.used --format=csv,noheader,nounits; }
+fi
+memwatch() { ( while true; do memnow; sleep 2; done ) > $1 & echo $!; }
 build() {  # name log cmd...
   local name=$1 log=$2; shift 2; local s=$(date +%s) m=$(memwatch $E/$name.mem)
   "$@" > $log 2>&1; local rc=$?; kill $m
-  echo "$name build: exit $rc, $(( $(date +%s)-s ))s, sys used peak $(sort -n $E/$name.mem | tail -1) MB (start $(head -1 $E/$name.mem) MB)"
+  echo "$name build: exit $rc, $(( $(date +%s)-s ))s, $MEMLABEL peak $(sort -n $E/$name.mem | tail -1) MB (start $(head -1 $E/$name.mem) MB)"
   [ $rc -eq 0 ] || { tail -5 $log; exit 1; }
 }
 
@@ -47,6 +55,6 @@ for t in "${BENCH[@]}"; do
   n=$(basename $t .json); m=$(memwatch $E/bench/$n.mem)
   $BIN/llm/llm_inference --engine-dir $E --input-file $t --output-file $E/bench/$n.out.json $RUN --warmup 1 --dump-profile > $E/bench/$n.log 2>&1
   rc=$?; kill $m
-  echo "== $n: exit $rc, sys used peak $(sort -n $E/bench/$n.mem | tail -1) MB (start $(head -1 $E/bench/$n.mem) MB)"
+  echo "== $n: exit $rc, $MEMLABEL peak $(sort -n $E/bench/$n.mem | tail -1) MB (start $(head -1 $E/bench/$n.mem) MB)"
   grep -E "Computed Tokens|Total Runs|Accept|Tokens/Second|Peak GPU" $E/bench/$n.log
 done

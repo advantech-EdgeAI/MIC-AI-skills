@@ -33,7 +33,10 @@ def main():
     args = p.parse_args()
 
     model = requests.get(f"{args.url}/v1/models", timeout=30).json()["data"][0]["id"]
-    ds = load_dataset("parquet", data_files={"eval": args.parquet}, split="eval").select(range(args.size))
+    ds = load_dataset("parquet", data_files={"eval": args.parquet}, split="eval")
+    if len(ds) < args.size:
+        print(f"note: {args.parquet} has only {len(ds)} rows; using all of them instead of --size {args.size}")
+    ds = ds.select(range(min(args.size, len(ds))))
     if "messages" in ds.column_names:
         texts = [" ".join(m["content"] for m in row["messages"]) for row in ds]
     else:
