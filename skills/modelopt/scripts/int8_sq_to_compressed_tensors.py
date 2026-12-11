@@ -35,6 +35,18 @@ def requantize(q, w_scale, pqs):
     return q_new.cpu(), scale.to(torch.float16).cpu()
 
 
+def read_index(src):
+    """(index dict, shard file names). Small exports are one model.safetensors with no index file."""
+    idx = src / "model.safetensors.index.json"
+    if idx.exists():
+        index = json.loads(idx.read_text())
+        return index, sorted(set(index["weight_map"].values()))
+    shards = sorted(f.name for f in src.glob("*.safetensors"))
+    if not shards:
+        sys.exit(f"no *.safetensors in {src}")
+    return {}, shards
+
+
 def glob_to_re(glob):
     return "re:^" + re.escape(glob).replace(r"\*", ".*") + "$"
 
@@ -48,9 +60,9 @@ def main(src, dst):
     weight_only = algo == "INT8_WO"  # no activation quantization at all
     dst.mkdir(parents=True, exist_ok=False)
 
-    index = json.loads((src / "model.safetensors.index.json").read_text())
+    index, shards = read_index(src)
     new_map, n_q = {}, 0
-    for shard in sorted(set(index["weight_map"].values())):
+    for shard in shards:
         t = load_file(src / shard)
         out = {}
         for k, v in t.items():
