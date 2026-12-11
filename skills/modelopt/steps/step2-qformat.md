@@ -17,9 +17,9 @@ and ask again rather than substituting a nearby format yourself:
 |---|---|---|---|---|---|
 | Best speed/accuracy on Ada/Hopper | `fp8` | **required** (static activations) | ✅ verified | ✅ verified | Native tensor cores. Usual recommendation. |
 | Smallest footprint, speed secondary | `w4a16_nvfp4` | **not needed** (weight-only; skipped automatically) | ✅ verified (Marlin) | not tested | See warning below. |
-| INT8 SmoothQuant (real INT8×INT8) | `int8_sq` | **required** (SQ) | ✅ after Step 3c conversion | not tested | Needs the Step 3c converter; **Jetson Thor:** extra env var there. |
-| INT4 weight-only | `int4_awq` | **required** (AWQ) | ✅ after Step 3c conversion | not tested | Needs the Step 3c converter (raw export is rejected; see below). |
-| Native speed *and* size on Blackwell | `nvfp4` | **required** (static activations) | ✅ verified on Ada (runs weight-only via Marlin) | not tested | Real FP4 compute only where Step 0 confirmed Blackwell. On Ada, vLLM logs `Using MarlinNvFp4LinearKernel` and ignores the FP4 activations, so it behaves like `w4a16_nvfp4`. |
+| INT8 SmoothQuant (real INT8×INT8) | `int8_sq` | **required** (SQ) | ✅ after Step 3c conversion | `/totrt` re-quantizes from BF16 | Needs the Step 3c converter; **Jetson Thor:** extra env var there. |
+| INT4 weight-only | `int4_awq` | **required** (AWQ) | ✅ after Step 3c conversion | `/totrt` re-quantizes from BF16 | Needs the Step 3c converter (raw export is rejected; see below). |
+| Native speed *and* size on Blackwell | `nvfp4` | **required** (static activations) | ✅ verified on Ada (runs weight-only via Marlin) | ✅ exports directly | Real FP4 compute only where Step 0 confirmed Blackwell. On Ada, vLLM logs `Using MarlinNvFp4LinearKernel` and ignores the FP4 activations, so it behaves like `w4a16_nvfp4`. |
 
 **The INT4 trap:** `int4_awq` (classic weight-only AWQ) quantizes and exports
 fine, but its exported `quant_algo: W4A16_AWQ` is **not** in the list vLLM's

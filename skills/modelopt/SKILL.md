@@ -38,7 +38,7 @@ The output is a quantized Hugging Face–format checkpoint. It's the main
 artifact: vLLM serves it directly, and the `totrt` skill can turn it into a
 TensorRT engine later. Quantization and engine building are deliberately
 separate: the checkpoint is mostly hardware-neutral, while an engine is tied
-to one GPU type and TensorRT-LLM version.
+to one GPU type and TensorRT Edge-LLM version.
 
 Bundled: `scripts/bench.py` (throughput) and `scripts/ppl.py` (perplexity),
 both against a running server (Step 5), and `scripts/kernel_sweep.py`, which

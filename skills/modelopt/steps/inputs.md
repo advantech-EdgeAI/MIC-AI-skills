@@ -25,7 +25,7 @@ doesn't already state:
   the KV cache to FP8 by default. Recommend keeping it in BF16
   (`--kv_cache_qformat none`): on Qwen2.5-3B it accounted for most of the
   accuracy loss (Step 3). Offer FP8 KV cache only when KV-cache memory is the
-  real constraint, and never if a TensorRT engine is wanted.
+  real constraint, and never if a TensorRT engine is wanted (see below).
 - **Calibration**: whether to run the data-driven calibration pass. Never
   decide this from bit width — check the preset itself:
   `need_calibration(QUANT_CFG_CHOICES[<qformat>])`. Calibration is **required**
@@ -44,9 +44,11 @@ doesn't already state:
   raises `IndexError` in the dataloader. A genuinely no-calibration FP8 export
   only comes from a weight-only/dynamic FP8 preset, which gives up the FP8
   compute speedup.
-- **TensorRT engine later?** If yes, the checkpoint must have a BF16 KV cache
-  (an FP8 KV cache gives garbage output on TensorRT-LLM + Ada), and only `fp8`
-  has been verified to build. Mention `/totrt` as the next step at the end.
+- **TensorRT engine later?** If yes, keep the KV cache BF16 (an FP8 KV cache
+  gave garbage output in a TensorRT engine on Ada). `fp8` and `nvfp4` exports
+  go straight to `/totrt` (TensorRT Edge-LLM); for INT8 / INT4 engines `/totrt`
+  re-quantizes the BF16 model with `trtedge quantize`, so this export is for
+  vLLM only. Mention `/totrt` as the next step at the end.
 - **Host output dir**: where the quantized checkpoints should end up on the
   host. Every export goes under it as `<model-name>-<qformat>/`. Always ask
   this, even when a `modelopt` container already exists. An existing
