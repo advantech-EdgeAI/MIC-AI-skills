@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Per-layer GPU time of an Edge-LLM Qwen3.8 spec_base engine (TensorRT IProfiler), grouped by kernel kind.
+"""Per-layer GPU time of an Edge-LLM spec_base engine (measured on Qwen3.8-27B) (TensorRT IProfiler), grouped by kernel kind.
 
 Feeds one step the way the runtime does (shape extents select the execution phase):
   verify  : profile 1, 4 tokens, execution_phase_marker len 5 (kSpecTargetVerify), chain-tree mask
@@ -18,7 +18,17 @@ from collections import defaultdict
 import numpy as np
 import tensorrt as trt
 
-cudart = ctypes.CDLL("libcudart.so.13")
+def load_cudart():
+    """The CUDA runtime that is installed: 13 (JetPack 7, CUDA 13 hosts), 12 (JetPack 6), or unversioned."""
+    for name in ("libcudart.so.13", "libcudart.so.12", "libcudart.so"):
+        try:
+            return ctypes.CDLL(name)
+        except OSError:
+            pass
+    raise SystemExit("no libcudart.so.13/.12/.so found; add the CUDA lib dir to LD_LIBRARY_PATH")
+
+
+cudart = load_cudart()
 H2D = 1
 
 
@@ -65,14 +75,24 @@ def kind(layer):
     return "other"
 
 
+def width(eng, name):
+    """Last (static) dimension of an engine input, so the feeds match whatever model was built."""
+    w = int(eng.get_tensor_shape(name)[-1])
+    if w <= 0:
+        raise SystemExit(f"engine input {name} has a dynamic last dim; can't infer its width")
+    return w
+
+
 def step_inputs(eng, phase, n, past):
     """name -> (shape, ndarray or None for zeros)."""
     pos = np.arange(past, past + n, dtype=np.int32)
     total = past + n
+    hidden = width(eng, "inputs_embeds")   # model hidden size, e.g. 5120 for Qwen3.8-27B
+    half = width(eng, "rope_rotary_cos_sin") // 2  # rotary dims / 2 (cos half, sin half)
     d = {
-        "inputs_embeds": ((n, 5120), (np.random.default_rng(0).standard_normal((n, 5120)) * 0.05).astype(np.float16)),
-        "rope_rotary_cos_sin": ((n, 64), np.concatenate([np.cos(pos[:, None] * 1e-3 * np.arange(32)),
-                                                        np.sin(pos[:, None] * 1e-3 * np.arange(32))], 1).astype(np.float32)),
+        "inputs_embeds": ((n, hidden), (np.random.default_rng(0).standard_normal((n, hidden)) * 0.05).astype(np.float16)),
+        "rope_rotary_cos_sin": ((n, 2 * half), np.concatenate([np.cos(pos[:, None] * 1e-3 * np.arange(half)),
+                                                              np.sin(pos[:, None] * 1e-3 * np.arange(half))], 1).astype(np.float32)),
         "positions": ((n,), pos),
         "query_start_offsets": ((2,), np.array([0, n], np.int32)),
         "query_lengths": ((1,), np.array([n], np.int32)),

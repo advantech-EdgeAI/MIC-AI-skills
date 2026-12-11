@@ -218,7 +218,7 @@ CUTLASS 64×128 1sm wins; Myelin 256×256 there is 1.8× slower on MLP gate/up.
 **5a. Measure first, per module** (minutes, no full build):
 
 ```bash
-python3 scripts/make_int8_gemm_onnx.py gemm_onnx      # edit SHAPES for the model; run where onnx is installed
+python3 scripts/make_int8_gemm_onnx.py gemm_onnx --from-onnx <export>/llm/model.onnx  # shapes read from the export; run where onnx is installed
 scripts/trt_opt_shape_bench.sh gemm_onnx optshape 4096 32768   # host trtexec; -> optshape/opt_shape.csv
 ```
 

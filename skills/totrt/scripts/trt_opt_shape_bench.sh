@@ -8,7 +8,8 @@ TRTEXEC=${TRTEXEC:-$(command -v trtexec || echo /usr/src/tensorrt/bin/trtexec)} 
 for OPT in "$@"; do
 for f in $ONNX/*.onnx; do
   name=$(basename $f .onnx); G=$(cat $ONNX/$name.g)
-  K=$(python3 -c "print({'gdn_out_proj':6144,'attn_o_proj':6144,'mlp_down':17408}.get('$name',5120))")
+  [ -f $ONNX/$name.k ] || { echo "$ONNX/$name.k missing; regenerate with make_int8_gemm_onnx.py"; exit 1; }
+  K=$(cat $ONNX/$name.k)
   eng=$W/${name}_opt$OPT.engine
   $TRTEXEC --onnx=$f --stronglyTyped --minShapes=x:1x$K --optShapes=x:${OPT}x$K --maxShapes=x:32768x$K \
     --profilingVerbosity=detailed --exportLayerInfo=$W/${name}_opt$OPT.layers.json --skipInference --saveEngine=$eng > $W/${name}_opt$OPT.build.log 2>&1 || { echo "$name opt=$OPT build failed"; continue; }
