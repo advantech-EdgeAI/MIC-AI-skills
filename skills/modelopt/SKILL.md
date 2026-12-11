@@ -50,6 +50,17 @@ export whose vision-tower keys lost a nesting level (Step 3), and
 `scripts/int4_awq_to_compressed_tensors.py`, which convert INT8 SmoothQuant /
 INT4 AWQ exports into the compressed-tensors format vLLM can serve (Step 3c).
 
+Read a `references/` file only when its case comes up:
+
+| File | When |
+|---|---|
+| `references/troubleshooting.md` | preflight fails, recreating the container, slow installs, download sizing, embedding models |
+| `references/custom-models.md` | Step 1b: the model needs its own code or package versions |
+| `references/vlm.md` | the model has a vision tower (Steps 3 and 5) |
+| `references/vla-quantization.md` | Step 3b: VLAs and other models `hf_ptq.py` can't load |
+| `references/int-conversion.md` | Step 3c: what the INT8/INT4 converters do |
+| `references/reference-results.md` | measured sweeps and BF16/FP8/NVFP4 comparisons to quote or sanity-check against |
+
 **Everything runs in Docker, never on the host.** Quantization (`hf_ptq.py`,
 `mtq.quantize()`) runs in the `modelopt` container and serving runs in a
 `vllm-serve` container, both from the same vLLM image (`<image>`, Step 1). The
@@ -195,18 +206,7 @@ partition, so a "missing cache" can turn into a full root disk mid-download:
 df -h <host-output-dir> <host-hf-cache-dir> "$(docker info --format '{{.DockerRootDir}}')"
 ```
 
-Size from the stored dtype, not the parameter count: read `torch_dtype` /
-`dtype` in `config.json` (for a VLM it's often only under `text_config`, as
-in Cosmos-Reason2). The summed size of the `*.safetensors` files is
-authoritative: when the top-level and `text_config` dtypes disagree (PaliGemma's
-`bfloat16` branch says `float32` in `text_config` but is 5.5GB of BF16), trust
-the file sizes. Some repos store FP32 on `main` (4 bytes/param,
-twice the BF16 size) and publish BF16 on a `bfloat16` branch, e.g.
-`google/paligemma-3b-pt-224` (11.7GB FP32 on `main`, 5.5GB on `bfloat16`).
-Download that branch (`hf download <repo> --revision bfloat16`) and use its
-snapshot path. Also check that a model that "is cached" really has its
-weights: a snapshot with only tokenizer/config files is not a download
-(`ls <snapshot>/*.safetensors`).
+Size from the safetensors files, not the parameter count: some repos store FP32 on `main` (see `references/troubleshooting.md`, "Sizing a download").
 
 Once these are pinned down, run everything else uninterrupted.
 
@@ -270,8 +270,7 @@ x86:
   accuracy: it cost 8 gsm8k points on the same model, and +16% perplexity on
   Qwen2.5-1.5B. FP8 is the safe middle option: 1.5x BF16 throughput at +1.5%
   perplexity on Qwen2.5-1.5B, against ~1.95x and +8% for `w4a16_nvfp4`
-  (reference results below). Reference numbers for Qwen3.8-27B are in
-  "Reference results" below.
+  (all numbers in `references/reference-results.md`).
 - **Orin:** with no FP8/FP4 compute, every 4-bit format is a footprint and
   bandwidth win only. `w4a16_nvfp4` (Marlin) is the one to recommend. FP8
   also runs weight-only (FP8 Marlin) and so mainly halves memory. Orin is
@@ -346,19 +345,7 @@ the Qwen3.8-27B NVFP4 reference run) or NVIDIA's
 first: a suitable one is often already there, and they're 30GB to pull. Use
 the same `<image>` for every container in this skill, and note it in the
 final report.
-| Failure | Cause | What to tell the user |
-|---|---|---|
-| `docker: command not found` | No Docker | Install Docker Engine and the NVIDIA Container Toolkit. |
-| `permission denied ... docker.sock` | User isn't in the `docker` group | `sudo usermod -aG docker $USER`, then log out and back in (or run `newgrp docker`). |
-| `could not select device driver "" with capabilities: [[gpu]]` | No NVIDIA Container Toolkit | Install `nvidia-container-toolkit`, run `sudo nvidia-ctk runtime configure --runtime=docker`, then restart Docker. On Jetson it ships with JetPack (`sudo apt install nvidia-container`), and `--runtime=nvidia` needs the same `nvidia-ctk` step. |
-| `unknown or invalid runtime name: nvidia` | Jetson: runtime not registered with Docker | `sudo nvidia-ctk runtime configure --runtime=docker && sudo systemctl restart docker`. |
-| `CUDA driver version is insufficient` / `forward compatibility` | Driver older than the image's CUDA | x86: use an older vLLM tag built for CUDA 12.x, or upgrade the driver. Jetson: use an image built for the installed JetPack (above). |
-| `exec format error` | Image for the wrong CPU architecture (an amd64-only tag on Jetson) | Use a multi-arch or `-aarch64` tag. |
-| `no kernel image is available for execution on the device` | Jetson: image's torch not built for this GPU | Use a Jetson build (above). |
-
-These fixes need sudo, so ask the user to run them (with the `!` prefix) and
-don't try to work around them. If the preflight fails, stop here. Don't
-continue on the host (see the top of this skill).
+If the preflight fails, look up the error in `references/troubleshooting.md` ("Preflight failures"). Those fixes need sudo, so ask the user to run them (with the `!` prefix). Stop here; don't continue on the host.
 
 The same image quantizes and serves. In `v0.32.0` its torch (2.13.0) already satisfies ModelOpt's
 requirement (`nvidia-modelopt==0.45.0` needs `torch>=2.8`), so only ModelOpt
@@ -376,29 +363,7 @@ If it exists, uses `<image>`, has ModelOpt 0.45.0, and its mounts match
 what the user confirmed (the `/workspace/out` source is the output dir they
 chose, the HF cache is theirs, and a local input model is mounted at
 `/workspace/model`), `docker start modelopt` and skip to Step 2. If a mount
-doesn't match, Docker can't change it on an existing container. Remove the
-container and create it again with the command below. Anything installed only
-inside it is lost (ModelOpt reinstalls in minutes; a Step 1b uv venv
-rebuilds from scratch unless `/opt/venvs` was mounted), so tell the user that
-before removing it. If it holds anything not on a mount (a Step 1b venv under
-`/opt/venvs`, cloned repos under `/opt/src`), or the user can't be asked,
-don't remove it: `docker stop modelopt && docker rename modelopt
-modelopt-old-<date>` keeps it intact, and the user can delete it later. Mount
-a host directory at `/opt/venvs` on the new container so this doesn't repeat,
-and a host pip cache at `/root/.cache/pip`. If the old container had no
-mounted pip cache, seed the new one before installing:
-`docker cp modelopt-old-<date>:/root/.cache/pip - | docker cp - modelopt:/root/.cache/`
-(on a ~55KB/s PyPI day this turned a 28+ minute install into 5 minutes), then
-`docker exec modelopt chown -R $(id -u):$(id -g) /root/.cache/pip` so the host
-user can manage it. If the old container's `/opt/Model-Optimizer` is at the same
-tag (`docker exec modelopt-old-<date> git -C /opt/Model-Optimizer describe --tags`),
-copy it too instead of cloning: `docker cp modelopt-old-<date>:/opt/Model-Optimizer - | docker cp - modelopt:/opt/`
-(the clone took 7 of 9 install minutes on a slow-GitHub day). Never write the export to the old mount because it's
-already there. A container that has been up for
-days can lose the GPU: `nvidia-smi` inside it fails with `Failed to initialize
-NVML: Unknown Error` and torch reports no CUDA. This happens when the host
-reloads systemd/cgroups. `docker restart modelopt` fixes it and keeps
-everything installed in the container. Otherwise create it. On a shared
+doesn't match, recreate it (see `references/troubleshooting.md`, "Recreating the modelopt container": tell the user what is lost, and rename rather than remove a container holding unmounted state). If `nvidia-smi` inside a long-running container fails with `Failed to initialize NVML`, `docker restart modelopt`. Otherwise create it. On a shared
 x86 machine use `--gpus '"device=N"'` rather than `all`; on Jetson
 `<gpu-flags>` is `--runtime=nvidia --gpus all`. The image's entrypoint
 is `vllm serve`, so override it:
@@ -457,33 +422,7 @@ pip install -q --retries 10 --timeout 30 -r /tmp/reqs.txt
 python3 -c "import torch, modelopt, transformers; print(torch.__version__, modelopt.__version__, transformers.__version__)"'
 ```
 
-Expect 3–40 minutes depending on PyPI speed (17 and 38 minutes measured on
-different days). Run it in the background and do the Step 5 BF16 baseline
-serves and measurements in the meantime, in their own `vllm-serve` container
-(PyPI ran at ~900KB/s on one day). **Stop that server (`docker stop vllm-serve`)
-before Step 3**: at `--gpu-memory-utilization 0.8` it holds ~38GB of a 48GB
-card, leaving too little to load the BF16 model and calibrate. Clone the Model-Optimizer repo at the tag matching
-the installed `nvidia-modelopt` (mismatched tags can mean different CLI args or
-missing exclusion logic). `flash-attn` is skipped because its pin forces a 10+
-minute source build that does nothing for calibration; `hf_ptq.py` gets
-`--attn_implementation sdpa` instead. Two warnings at import are expected and
-harmless: `Failed to import modelopt vllm plugin` and `transformers X is not
-tested with current version of modelopt`. `hf_ptq.py`'s `Unknown model type
-<Arch>. Continue exporting...` (seen on LFM2) is harmless too.
-
-**Stall rule:** if the first `pip install` (or the `git clone`) is still running after ~15 minutes,
-check throughput with `docker exec modelopt cat /proc/net/dev` twice a minute
-apart. Below ~100KB/s it will take over an hour; seed the pip cache from an
-older container (pip cache, Model-Optimizer clone) as above instead of waiting.
-
-Older setups this replaces, and why: `nvcr.io/nvidia/pytorch:25.01-py3` has a
-torch too old for current ModelOpt (pip then downloads ~3GB of torch from PyPI),
-a dead `pypi.ngc.nvidia.com` index baked into `/usr/pip.conf`, and an alpha
-torchvision that crashes under `transformers>=5`. A venv reusing an older
-image's torch via `--system-site-packages` breaks (new torch pulled anyway, or
-numpy/torchvision ABI errors). That's why Step 1b's venvs are fully isolated. The TensorRT-LLM image pins ModelOpt to 0.37
-(no `w4a16_nvfp4`, Hub-only calibration data), which is why quantization
-doesn't happen there.
+Expect 3–40 minutes depending on PyPI speed. Run it in the background and do the Step 5 BF16 baseline meanwhile in its own `vllm-serve` container; **stop that server (`docker stop vllm-serve`) before Step 3**. Clone the Model-Optimizer repo at the tag matching the installed `nvidia-modelopt`. `flash-attn` is skipped on purpose; `hf_ptq.py` gets `--attn_implementation sdpa`. Import warnings (`Failed to import modelopt vllm plugin`, `transformers X is not tested`) are harmless. If the install stalls or you need to know why this image is used, see `references/troubleshooting.md` ("Slow or stalled ModelOpt installs").
 
 ## Step 1b: Get the model's code, not only its weights
 
@@ -508,152 +447,12 @@ EOF
 | What the check shows | What it means | What to do |
 |---|---|---|
 | `model_type` is known, no `auto_map` | Standard architecture | Nothing to do. |
-| `auto_map` present, but some of the `.py` files it names are missing | Custom code on the Hub, which the weights-only copy lacks | Download the code files (below). |
+| `auto_map` present, but some of the `.py` files it names are missing | Custom code on the Hub, which the weights-only copy lacks | Download the code files (`references/custom-models.md`). |
 | `auto_map` entries of the form `<org>/<repo>--modeling_x.Class` | The code lives in *another* Hub repo, fetched at load time | Download that repo's code too, while the Hub is reachable. Step 3 runs offline. |
-| `model_type` unknown, no `auto_map` | Needs a newer transformers than the image has | Use an isolated venv (below) with the transformers version the model card names. |
+| `model_type` unknown, no `auto_map` | Needs a newer transformers than the image has | Use an isolated venv (`references/custom-models.md`) with the transformers version the model card names. |
 | The model card says to install a package or clone a GitHub repo (typical for VLAs: openpi, Isaac-GR00T, LeRobot …) | The architecture isn't in transformers at all | Clone it at the release tag matching the checkpoint (e.g. `n1.7-release` for GR00T N1.7; an older clone lacks the new model class) to `/opt/src/<name>` in the container, install it into an isolated venv, and quantize with Step 3b. |
 
-After cloning, check for **Git LFS pointers**. Demo data and assets in GitHub
-repos are often stored in LFS, and a clone without `git-lfs` gets 130-byte
-text stubs instead (`find <repo> -size -200c -name "*.mp4"`). Run `apt-get
-install -y git-lfs && git lfs pull` in the clone, or copy the files from a
-host clone that has them.
-
-**Code that names other Hub repos.** Model code often loads a second model by
-repo ID, e.g. GR00T's backbone `"model_name": "nvidia/Cosmos-Reason2-2B"` in
-`config.json`. That breaks offline runs: transformers 4.57's tokenizer loader
-calls the Hub's `model_info()` for any non-local ID even with
-`HF_HUB_OFFLINE=1` (`OfflineModeIsEnabled: Cannot reach
-https://huggingface.co/api/models/...`). Point it at the cached snapshot from
-a working copy (below), and patch every config that carries the name. For
-GR00T that's `config.json` *and* `processor_config.json` →
-`processor_kwargs.model_name`, where it was absent and fell back to a code
-default. Some code picks classes by matching the name string (GR00T:
-`"nvidia/Cosmos-Reason2" in model_name`, otherwise `Unsupported model name`).
-In that case use a local path that still contains the ID (this works for
-N1.7's substring check). **GR00T N1.6 is different:** its backbone code
-(`nvidia/Eagle-Block2A-2B-v2`) is vendored in the repo under
-`gr00t/model/modules/nvidia/`, so nothing is fetched from the Hub, and
-`processing_gr00t_n1d6.py` asserts `model_name ==
-"nvidia/Eagle-Block2A-2B-v2"` exactly. Leave that name unchanged for N1.6. Its
-demo data is `demo_data/gr1.PickNPlace` (embodiment `gr1`), stored in LFS.
-For N1.7:
-
-```bash
-mkdir -p /workspace/models/nvidia && ln -sfn <cached snapshot of nvidia/Cosmos-Reason2-2B> /workspace/models/nvidia/Cosmos-Reason2-2B
-# then set model_name to /workspace/models/nvidia/Cosmos-Reason2-2B in the working copy's configs
-```
-
-**Downloading missing code.** It's small, so fetch only the code and config
-files:
-
-```bash
-docker exec modelopt hf download <org>/<repo> --include "*.py" "*.json" "*.model" "*.tiktoken" "tokenizer*" \
-  --local-dir /workspace/code/<repo>
-```
-
-- **HF repo input:** download into the cache with `hf download <org>/<repo>
-  --include "*.py"` instead, so the snapshot itself becomes complete.
-- **Local checkpoint, or configs that need patching:** the source is
-  read-only (a mount, or HF cache blobs shared with other runs), so assemble a
-  working copy. Symlink everything except the files you change, and write
-  those as real files.
-  Symlink the weights and copy the code beside them, then pass
-  `/workspace/model-full` to `hf_ptq.py`:
-  ```bash
-  docker exec modelopt bash -c 'mkdir -p /workspace/model-full && ln -sf /workspace/model/* /workspace/model-full/ && cp -n /workspace/code/<repo>/*.py /workspace/model-full/'
-  ```
-- **Unknown source:** if you can't tell which repo a local checkpoint came from
-  (check `_name_or_path` in `config.json` and any README), ask the user rather
-  than guessing.
-- **Tell the user what will run:** `--trust_remote_code` executes that repo's
-  Python, so say which repo (and commit) the code came from.
-
-**Isolated environment with uv, when requirements conflict.** If the model's
-code needs versions the image doesn't have (another transformers, a pinned
-torch, an extra package that would downgrade something), don't install them
-into the image's Python. Serving and every other model depend on it. Make a
-uv venv inside the `modelopt` container instead.
-
-If the repo ships a `uv.lock`, reproduce its environment exactly. This is
-what the authors tested, including prebuilt wheels such as flash-attn:
-
-```bash
-docker exec modelopt bash -lc '
-pip install -q uv
-cd /opt/src/<repo>
-UV_PROJECT_ENVIRONMENT=/opt/venvs/<model-name> uv sync --frozen --managed-python --python <repo requires-python>
-'
-```
-
-Otherwise build one by hand from the model's requirements:
-
-```bash
-docker exec modelopt bash -lc '
-pip install -q uv
-uv venv /opt/venvs/<model-name> --managed-python --python 3.12   # fully isolated: no --system-site-packages
-. /opt/venvs/<model-name>/bin/activate
-uv pip install --dry-run torch==2.13.0 nvidia-modelopt==0.45.0 datasets <model requirements> \
-  --extra-index-url https://download.pytorch.org/whl/cu130 --index-strategy unsafe-best-match
-'
-```
-
-**Always pass `--managed-python`.** Without it, uv reuses the image's Ubuntu
-`python3.X` if one matches, and that has no development headers. ModelOpt's
-FP8 CUDA extension and Triton compile at runtime and then fail with
-`Python.h: No such file or directory`. uv-managed Python includes the headers.
-Rebuilding a venv reuses uv's package cache, so the re-sync took 13 seconds,
-against 22 minutes for the first download of the GR00T lock (15GB venv).
-
-- **torch:**
-  - Keep the image's torch version and CUDA build when the model allows it.
-    The driver already supports that build.
-  - If the model pins a different torch, choose a build whose CUDA version is
-    no newer than what the driver shows in `nvidia-smi`.
-  - torch is a multi-GB download, so tell the user the size from the dry-run
-    before installing.
-  - **Jetson:** Thor (JetPack 7) is SBSA, so the regular aarch64 `cu130`
-    wheels from `download.pytorch.org/whl/cu130` work. Orin (JetPack 6) needs
-    Jetson wheels from `https://pypi.jetson-ai-lab.io/jp6/cu126` (Thor's
-    equivalent: `/jp7/cu130`). A plain PyPI torch on Orin imports fine but
-    reports `torch.cuda.is_available() == False`. Re-run the Step 1 matmul
-    check inside the venv.
-- **Pin exactly, never open-ended.** Use `transformers==4.57.3`, not
-  `transformers<5`. With only an upper bound, uv backtracked to transformers
-  4.12.2 (from 2021) in a dry-run. Read the resolved versions in the dry-run
-  output before installing.
-- **ModelOpt version must fit the model's torch and transformers.**
-  - 0.45 and 0.44 need `torch>=2.8`.
-  - 0.43.0 accepts torch 2.6+ and transformers 4.53–4.x. It was used for GR00T
-    N1.7 (torch 2.7.1, transformers 4.57.3).
-  - 0.40–0.43 all require `transformers>=4.53,<5` for the `hf` extra. A model
-    pinned below 4.53 needs **0.39.0** (`transformers>=4.48,<4.58`). GR00T
-    N1.6 (`n1.6.1-release`) pins `torch==2.7.1` and `transformers==4.51.3`, so
-    it needs ModelOpt 0.39.0, not 0.43.
-  - Check a release with
-    `curl -s https://pypi.org/pypi/nvidia-modelopt/<ver>/json`
-    (`requires_dist`), and dry-run so it doesn't pull a different torch.
-- **ModelOpt and the Model-Optimizer clone:** install ModelOpt in the
-  venv too, plus `examples/llm_ptq/requirements.txt` minus flash-attn as in
-  Step 1. Reuse the `/opt/Model-Optimizer` clone. If the transformers version
-  the model needs is one ModelOpt can't import with (an error, not just the
-  "not tested" warning), tell the user. Don't patch ModelOpt.
-- **Running quantization:** call the venv's interpreter explicitly:
-  `docker exec modelopt /opt/venvs/<model-name>/bin/python hf_ptq.py …`
-  (Step 3), or run the Step 3b script with it.
-- **Recording the environment:** run `uv pip freeze` into
-  `/workspace/out/<model-name>-<qformat>/quant_env.txt`, so the export records
-  what produced it.
-- **Persistence:** the venv lives in the container and is lost if the
-  container is removed. To keep it, mount a host directory at `/opt/venvs`
-  when creating the container (Step 1).
-- **Serving:** still uses the stock vLLM image (Step 4). vLLM can serve
-  custom-code models with `--trust-remote-code` only if the image's own
-  transformers can run that code. If it can't, tell the user. The options are
-  a newer vLLM tag, or evaluating with the model's own inference code in the
-  venv. Don't install into the serving container.
-
-This path was run end to end on GR00T N1.7 (see Step 3b's reference).
+For every row other than the first, follow `references/custom-models.md`: downloading the code, Git LFS, configs that name other Hub repos (GR00T), and the isolated uv venv (`--managed-python`, exact pins, ModelOpt/torch/transformers compatibility).
 
 **Check that vLLM can serve the architecture before quantizing.** transformers
 being able to run a model doesn't mean vLLM can. Look up `architectures[0]`
@@ -864,160 +663,11 @@ either way: it continues a calibration sample truncated mid-turn, using the
 model's own `generation_config` (sampling, repetition penalty). Don't debug
 the model over it; judge quality by Step 5's perplexity.
 
-**VLMs: compare weight-name prefixes with the original.** transformers 5 can
-re-nest a vision tower on save, and vLLM then fails to load it. PaliGemma
-(SigLIP) exported as `model.vision_tower.<x>` while vLLM 0.32 expects
-`model.vision_tower.vision_model.<x>` (the original's layout), failing with
-`There is no module or parameter named 'vision_tower.embeddings'`:
-
-```bash
-docker exec -i modelopt python3 - <<'EOF'
-import json, glob, collections
-from safetensors import safe_open
-exp = "/workspace/out/<model-name>-<qformat>"
-orig = "<original snapshot path>"
-pre = lambda keys: collections.Counter(".".join(k.split(".")[:4]) for k in keys if "vision" in k or "visual" in k)
-ek = [k for f in glob.glob(exp + "/*.safetensors") for k in safe_open(f, "pt").keys()]
-idx = glob.glob(orig + "/*.index.json")
-ok = json.load(open(idx[0]))["weight_map"].keys() if idx else [k for f in glob.glob(orig + "/*.safetensors") for k in safe_open(f, "pt").keys()]
-print("export:", sorted(pre(ek))[:8]); print("orig:  ", sorted(pre(ok))[:8])
-EOF
-```
-
-If a tower lost a nesting level, insert the missing level and keep the
-export's own top-level prefix: `model.vision_tower.X` →
-`model.vision_tower.vision_model.X` (not the original's `vision_tower.…`
-without `model.`). The bundled script does exactly that, and it is safe to
-re-run:
-
-```bash
-docker cp <skill-dir>/scripts/fix_vlm_keys.py modelopt:/workspace/fix_vlm_keys.py
-docker exec modelopt python3 /workspace/fix_vlm_keys.py /workspace/out/<model-name>-<qformat> --dry-run
-docker exec modelopt python3 /workspace/fix_vlm_keys.py /workspace/out/<model-name>-<qformat>
-```
-
-The script keeps each rewritten file's owner and mode, so the earlier
-chown/chmod still holds. If you renamed keys some other way, re-run those two
-lines afterwards: a file saved as root in the container is `root:root 0600`
-and unreadable to the host user.
-
-Defaults fit PaliGemma/SigLIP; for another tower pass `--prefix` and
-`--insert` to match what the comparison showed. Don't patch vLLM or ModelOpt.
-Verified on PaliGemma twice: 437 keys renamed, then the FP8 export served and
-matched BF16 on image questions.
+**VLMs:** compare the export's vision-tower weight-name prefixes with the original and fix a lost nesting level with `scripts/fix_vlm_keys.py` (`references/vlm.md`, "Export check"). Otherwise vLLM fails with `There is no module or parameter named 'vision_tower.…'`.
 
 ## Step 3b: Fallback — `mtq.quantize()` on the language model only
 
-Use this only when `hf_ptq.py` can't do the job:
-
-- **It can't load the model.** Typical for VLAs (OpenVLA, π0, GR00T, …) and
-  other custom-code policies that aren't a standard `AutoModel`.
-- **It loads, but its VLM detection misses.** `is_multimodal_model()` only
-  recognizes `config.vision_config`, a `language_model` attribute, and a few
-  special cases. If it returns False, or the language model lives somewhere
-  other than `model.model.language_model` / `model.language_model`, the whole
-  model gets quantized, vision encoder and action head included. Check before
-  trusting it:
-  `python3 -c "from modelopt.torch.export.model_utils import is_multimodal_model, get_language_model_from_vl; ..."`
-  on the loaded model.
-
-The rule that makes this safe: **quantize the language-model submodule, but
-calibrate through the full model.** Calling `mtq.quantize()` on the whole
-model is exactly the mistake Step 3 warns about. Wrapping only the submodule
-leaves everything else untouched in BF16:
-
-```python
-import modelopt.torch.quantization as mtq
-try:                                               # ModelOpt 0.45+
-    from modelopt.recipe.presets import QUANT_CFG_CHOICES
-    CFG = QUANT_CFG_CHOICES["<user's qformat>"]
-except ImportError:                                # 0.39–0.44 (e.g. the GR00T venvs): same presets as constants
-    CFG = mtq.FP8_DEFAULT_CFG                      # or mtq.NVFP4_DEFAULT_CFG, mtq.W4A8_AWQ_BETA_CFG, ...
-
-for name, mod in policy.named_children():          # find the real LM path first
-    print(name, type(mod).__name__, sum(p.numel() for p in mod.parameters()) / 1e9, "B")
-
-lm = policy.language_model                         # whatever the printout showed
-
-def forward_loop(_lm):
-    with torch.no_grad():
-        for batch in calib_batches:                # real inputs, see below
-            policy(**batch)                        # full forward: vision -> projector -> LM -> head
-
-mtq.quantize(lm, CFG, forward_loop)
-mtq.print_quant_summary(policy)                    # enabled quantizers must sit only under the LM
-```
-
-`modelopt.recipe.presets` exists only in ModelOpt 0.45+; older venvs have
-the same presets as `mtq.<FMT>_CFG` constants (`fp8` → `FP8_DEFAULT_CFG`), and
-the Step 2 `need_calibration` one-liner needs the same substitution there.
-Either way you get the preset `hf_ptq.py --qformat` would
-use, including its default exclusions (`lm_head`, routers/gates). Things to
-keep in mind:
-
-- **Keep the action head (and any value/flow-matching head) in BF16.** It's
-  small, so there's nothing to gain, and its outputs are robot actions, where
-  quantization error matters directly.
-- **Calibrate on real observations + instructions.** The LM's activations
-  depend on the visual tokens, so text-only data gives the wrong activation
-  ranges for a policy. A few hundred samples from the robot's own dataset are
-  enough.
-- **Decide how the result will be loaded *before* quantizing.**
-  `modelopt.torch.export.export_hf_checkpoint(policy, export_dir=...)` only
-  works for standard HF architectures, and vLLM won't serve a VLA. For custom
-  models, save with `modelopt.torch.opt.save(policy,
-  "/workspace/out/<name>-<qformat>/modelopt_state.pth")` and restore with
-  `mto.restore()` in the model's own inference code. If nothing downstream can
-  load it, tell the user before spending GPU time on calibration.
-- **Verify with the model's own eval**, not perplexity: a few rollouts or
-  offline action-error against held-out demos, compared with the BF16 policy.
-  For a diffusion or flow-matching action head, fix the noise seed so BF16 and
-  quantized see the same noise. Also measure BF16 against *itself* with
-  different seeds. That's the yardstick for whether the quantized difference
-  matters.
-- **Scope the quantizers with name patterns, then prove it.** Instead of
-  calling `mtq.quantize()` once per submodule, you can quantize the whole
-  policy with a config that starts all-off (`"default": {"enable": False}`)
-  and turns the preset's `*weight_quantizer` / `*input_quantizer` settings
-  back on only under scope patterns such as `*language_model.layers.*`. Then
-  list every enabled `TensorQuantizer` and fail if any is outside the scopes.
-  Don't trust the summary by eye: ModelOpt inserts quantizers everywhere (1750
-  for GR00T), and only the count of enabled ones (672) tells you the scope
-  held.
-- **Save small.** Save `{"modelopt_state": mto.modelopt_state(model),
-  "quantizer_state_dict": {k: v for k, v in model.state_dict().items() if
-  "_quantizer" in k}}`: 0.9MB for GR00T, versus another copy of the weights
-  with `mto.save`. To restore: load the original model,
-  `mto.restore_from_modelopt_state(model, state["modelopt_state"])`, then
-  `model.load_state_dict(state["quantizer_state_dict"], strict=False)`. Check
-  that no `_quantizer` keys are missing. Evaluate the restored model, not the
-  one still in memory, so the saved file is what gets verified.
-- **Fake quantization is slower, not faster.** In PyTorch, `mtq` simulates
-  FP8 (GR00T: 137 → 632 ms per action chunk, plus a one-time ~140s build of
-  `modelopt_cuda_ext_fp8`). The deliverable is the accuracy result and a
-  calibrated state for a later ONNX/TensorRT export. Say so up front.
-- **Keep the model-specific scripts with the export** (quantize, restore, eval).
-  Nothing generic can load the result, so they are part of the artifact. Then
-  run Step 3's chown/chmod on the export folder (the outputs are root-owned).
-
-**Reference: GR00T N1.7-3B** (`nvidia/GR00T-N1.7-3B`, FP8, RTX 6000 Ada,
-DROID `demo_data/droid_sample` with embodiment
-`OXE_DROID_RELATIVE_EEF_RELATIVE_JOINT`). The scope was the 16 Qwen3-VL text
-layers plus the 32 DiT blocks of the action head, 2.2B of 3.1B parameters.
-The vision tower, VL self-attention and state/action encoders and decoders
-stayed BF16. Calibration took 39s on episodes 0–1 (action horizon 8, 4
-denoising steps):
-
-| Episode | MSE vs ground truth, BF16 → FP8 | FP8 vs BF16, same seed | BF16 vs BF16, other seeds |
-|---|---|---|---|
-| 0 | 0.0143 → 0.0139 | 6.7% | 21–23% |
-| 1 | 0.0030 → 0.0030 | 2.5% | 14–20% |
-| 2 (held out) | 0.0273 → 0.0267 | 1.5% | 12–13% |
-
-(Relative differences are the norm of the prediction difference divided by
-the spread of the BF16 predictions.) FP8 moved the actions 3–9x less than the
-diffusion noise already does, and error against ground truth didn't get
-worse.
+Use this only when `hf_ptq.py` can't load the model (VLAs such as OpenVLA, π0, GR00T, other custom-code policies) or its VLM detection misses. The rule: **quantize the language-model submodule, calibrate through the full model**, keep the action head in BF16, calibrate on real observations, and verify with the model's own eval. The full procedure, code and the GR00T N1.7 reference are in `references/vla-quantization.md`.
 
 ## Step 3c: Convert an INT8/INT4 export so vLLM can load it
 
@@ -1043,37 +693,14 @@ The output dir must not exist; both scripts run in the `modelopt` container
 (needs CUDA for speed) and take minutes, not hours — no calibration, pure
 repacking. What they do, and why:
 
-- **Smoothing folded into the weights.** Both formats store `W·diag(s)^-1`
-  plus a per-linear `pre_quant_scale` that the activation must be multiplied
-  by at runtime. vLLM has no per-linear pre-quant scale, and sibling
-  projections (q/k/v, gate/up) share one norm with *different* `s`, so it
-  can't be folded into the norm. The converters compute `W_eff =
-  dequant(W) × pre_quant_scale` and requantize — a double quantization, so
-  always run the Step 5 perplexity check against BF16 before shipping.
-- **INT8:** requantized symmetric per output channel; the static calibrated
-  `input_scale` is dropped and activations quantize dynamically per token
-  (real INT8×INT8). `int8_weight_only` exports convert too — they just get
-  `input_activations: null`.
-- **INT4:** two repacks. ModelOpt packs signed nibbles along the *output* dim
-  (`uint8 [out/2, in]`, row 2i = low nibble); compressed-tensors packs along
-  the *input* dim (`int32 [out, in/8]`, column j → nibble j%8 of word j//8).
-  The converter unpacks, requantizes to CT's symmetric convention
-  (`scale = max(max/7, -min/8)` per group), and repacks. vLLM runs it through
-  Marlin (dequant-on-the-fly, A16 — same class as `w4a16_nvfp4`, so expect
-  footprint wins, not an FP4-class speed win, versus FP8).
+The conversion requantizes (double quantization), so always run the Step 5 perplexity check against BF16. Details: `references/int-conversion.md`. Afterwards run Step 3's chown/chmod on the `-ct` dir too: the converter writes it as root.
 
 **Jetson Thor:** the vLLM image's CUTLASS INT8 kernel has no sm_110 build and
 kernel selection dies instead of falling back — add
 `-e VLLM_DISABLED_KERNELS=CutlassInt8ScaledMMLinearKernel` to the Step 4
 `docker run` (Triton handles INT8 fine on Thor).
 
-Validation status: INT8 conversion was validated end-to-end on Thor (27B VLM:
-served, all linears on INT8 tensor-core kernels, gsm8k within 1 pt of BF16).
-INT4 conversion is numerically validated per-tensor against BF16 (correct
-nibble order/pqs direction proven by controls, ~0.99 cosine = normal AWQ g128
-error, pack round-trip exact), but a full INT4-CT *serving* run has not been
-done in this skill yet — treat Steps 4/5 for it as first contact: check the
-log for the Marlin kernel line and watch the Step 5 ppl closely.
+INT4-CT has not been served end to end yet: check for the Marlin kernel line and watch Step 5's perplexity closely.
 
 ## Step 4: Serve with vLLM
 
@@ -1111,22 +738,7 @@ what the deployment needs (32768 in the reference runs), at most N. **Use the
 same value for the BF16 baseline, the Step 4b sweep, Step 5 and
 `launch_vllm.sh`, and report it** alongside the results.
 
-**Embedding / pooling models (verified on EmbeddingGemma-2, v0.32.0).**
-Use `--runner pooling`; 0.32 derives `embed` from the model config, so there
-is no `--task` flag. Two Ada-specific workarounds are needed for encoder-only
-models with wide heads:
-
-- v0.32's Triton prefill kernel can request more shared memory than Ada has
-  (101,376 B; it asked for 163,840 B at `BLOCK=128`). Upstream added a
-  block-size fitting fix, but no released image contains it, so mount a
-  patched `vllm/v1/attention/ops/triton_prefill_attention.py` that halves
-  `BLOCK` until `element_size * BLOCK * (2 * head_dim + BLOCK)` fits.
-- Marlin's FP8 kernel crashes on this model's custom linear classes
-  (`QKVParallelLinear` has no `orig_dtype`). Set
-  `VLLM_DISABLED_KERNELS=MarlinFP8ScaledMMLinearKernel`; Humming then handles
-  WFP8A16 and quality was unchanged (STS Pearson 0.8861 → 0.8855).
-
-Verify with `/v1/embeddings` and an STS correlation, not perplexity.
+**Embedding / pooling models:** `--runner pooling`, and two Ada workarounds; see `references/troubleshooting.md`. Verify with `/v1/embeddings` and an STS correlation, not perplexity.
 
 **Jetson serving changes:**
 
@@ -1292,49 +904,7 @@ docker run ... -e VLLM_DISABLED_KERNELS=CutlassFP8ScaledMMLinearKernel ... <imag
 and confirm the log's `Selected …Kernel` line names it. On Jetson the
 `VLLM_DISABLED_KERNELS` it prints already includes the `--base-disabled` list.
 
-**Reference sweeps** (vLLM 0.27.1, RTX 6000 Ada, same GPU and session within
-each table):
-
-FP8, Qwen2.5-3B (BF16 KV cache):
-
-| Kernel | tok/s (1 / 8 concurrent) | Perplexity | Note |
-|---|---|---|---|
-| CUTLASS (default) | 161 / 1340 | 4.18 | |
-| **PerTensorTorch** (`torch._scaled_mm`, cuBLASLt) | **177 / 1448** | 4.17 | winner: `VLLM_DISABLED_KERNELS=CutlassFP8ScaledMMLinearKernel` |
-| Humming | 173 / 1439 | 4.14 | weight-only (BF16 activations), not recommended |
-| FlashInfer | — | — | needs compute capability 10.0+ (FlashInfer *attention* still runs) |
-| ChannelWiseTorch | — | — | needs per-channel scales (`fp8_pc_pt` export) |
-| FP8 Marlin | — | — | weight-only fallback for GPUs without FP8; on v0.27.1 skipped unless `VLLM_TEST_FORCE_FP8_MARLIN=1`. On v0.32.0 it runs in the sweep but is flagged weight-only; don't pick it |
-
-NVFP4, Qwen3-4B (FP8 KV cache):
-
-| Kernel | tok/s (1 / 8 concurrent) | Perplexity | Note |
-|---|---|---|---|
-| **Marlin (default)** | **213 / 1601** | 5.69 | weight-only FP4, BF16 math; keep the default |
-| Humming | 207 / 1565 | 5.69 | |
-| Emulation | 70 / 530 | 5.86 | generic fallback, slow and less accurate |
-| FlashInfer TensorRT-LLM, FlashInfer cuDNN | — | — | pass vLLM's check, then crash: `Invalid backend: 89`; `No compiled nvfp4 quantization kernel for SM 89` |
-| CUTLASS, FlashInfer CUTLASS, FlashInfer CuteDsl | — | — | need compute capability 10.x |
-| FBGEMM | — | — | `fbgemm_gpu required` (not in the image) |
-
-Every kernel that does real FP4 math (FP4 activations too) needs Blackwell,
-so on Ada (and Orin) NVFP4 is always weight-only. Note the TensorRT-LLM and
-cuDNN rows: passing `is_supported()` doesn't guarantee a kernel runs, which is
-why the sweep actually starts a server for each candidate.
-
-NVFP4 (W4A4), Qwen2.5-1.5B-Instruct, **Jetson AGX Thor** (vLLM 0.27.1 stock
-image, 120W mode, BF16 KV cache, Triton attention, wikitext-2 perplexity):
-
-| Kernel | tok/s (1 / 8 concurrent) | Perplexity | Note |
-|---|---|---|---|
-| FlashInfer CUTLASS (default) | 142.7 / 1064 | 14.52 | real FP4 |
-| **FlashInfer cuDNN** | **146.9 / 1071** | 14.51 | sweep's pick, but within ~1% of the default: noise level, keep the default |
-| CUTLASS (vLLM) | 141.2 / 1048 | 14.51 | real FP4; the fallback when FlashInfer is unusable |
-| Marlin | 138.9 / 1032 | 13.48 | weight-only (BF16 activations): better perplexity, not FP4 compute |
-| Emulation | 37.8 / 294 | 14.51 | |
-| FlashInfer TensorRT-LLM | — | — | `mm_fp4 does not support backend 'trtllm' with capability 110` |
-| Humming | — | — | `KeyError: 110` (no sm_110 entry) |
-| FlashInfer CuteDsl, FBGEMM | — | — | need sm_10x / `fbgemm_gpu` |
+Reference sweep tables (FP8 and NVFP4 on Ada, NVFP4 on Thor) are in `references/reference-results.md`. Passing `is_supported()` doesn't guarantee a kernel runs, which is why the sweep starts a server for each candidate.
 
 For `w4a16_nvfp4` there's nothing to sweep: vLLM uses Marlin for it whatever
 `VLLM_DISABLED_KERNELS` says (every forced run on Thor still logged
@@ -1366,29 +936,7 @@ curl -s http://localhost:<port>/v1/chat/completions \
   -d '{"model": "/workspace/out/<model-name>-<qformat>", "messages": [{"role": "user", "content": "<test prompt>"}], "max_tokens": 200, "temperature": 0}'
 ```
 
-**VLMs: also send an image.** Text perplexity only exercises the language
-model. Send one base64 `image_url` request to the BF16 and the quantized
-server at `temperature 0`, with 2–3 prompts that have short, checkable
-answers:
-
-- chat VLMs: `Describe this image.` plus one-word questions such as `What
-  color are the flowers? Answer in one word.` and `What is the main object?
-  Answer in one word.`
-- pretrained-only PaliGemma-style models: `caption en`, `answer en what color
-  is the <object>?`, `answer en what is in the image?`
-
-Pass if every short answer matches BF16 and the descriptions name the same
-objects and attributes. A synonym-level difference in an open caption is not
-a failure when the short answers agree (PaliGemma FP8 once captioned
-"tree" where BF16 said "flower", with identical VQA answers). Run the check
-against the kernel you will actually serve (Step 4b's winner), since a
-different GEMM kernel can flip a near-tie token.
-
-```bash
-IMG=$(base64 -w0 <some.jpg>)
-curl -s http://localhost:<port>/v1/chat/completions -H "Content-Type: application/json" -d '{"model": "<served name>", "temperature": 0, "max_tokens": 80,
-  "messages": [{"role": "user", "content": [{"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,'"$IMG"'"}}, {"type": "text", "text": "Describe this image."}]}]}'
-```
+**VLMs: also send an image** to the BF16 and the quantized server at temperature 0, with 2–3 prompts that have short, checkable answers. Pass if the short answers match BF16. Prompts and the `curl` are in `references/vlm.md`.
 
 Then measure with the bundled scripts. They're plain HTTP clients, so they
 can run on the host:
@@ -1442,55 +990,9 @@ investigate before calling it done (KV-cache precision is the usual cause,
 Step 3). W4A4 `nvfp4` can legitimately cost more; report the number and let
 the user judge.
 
-## Reference results (Qwen2.5-3B-Instruct, 1x RTX 6000 Ada, uncontended GPU)
+## Reference results
 
-| Variant | Perplexity | vLLM tok/s (1 / 8 concurrent) |
-|---|---|---|
-| BF16 | 4.10 | 115 / 899 |
-| FP8, BF16 KV cache, CUTLASS kernel | 4.18 | 161 / 1340 |
-| FP8, BF16 KV cache, PerTensorTorch kernel | 4.18 | 177 / 1448 |
-| FP8 + FP8 KV cache | 4.46 | (measured on a shared GPU only) |
-| Same FP8 checkpoint as a TensorRT engine (`/totrt`) | — | 193 / 1395 |
-
-Qwen3-4B-Instruct-2507, same GPU and session, max length 32K:
-
-| Variant | Size | Weights in GPU | Perplexity | vLLM tok/s (1 / 8 concurrent) |
-|---|---|---|---|---|
-| BF16 | 7.6 GB | 8.6 GiB | 5.41 | 95 / 726 |
-| NVFP4 (Marlin, weight-only on Ada) + FP8 KV cache | 2.7 GB | 3.1 GiB | 5.69 (+5.2%) | 208 / 1578 |
-
-Qwen3.8-27B (hybrid-attention VLM) on Jetson AGX Thor, from an
-earlier NVFP4 run (ModelOpt 0.46, vLLM 0.28, gsm8k 5-shot strict):
-
-| Variant | Size | gsm8k | Notes |
-|---|---|---|---|
-| BF16 | 52 GB | 92.6% | |
-| `w4a16_nvfp4` (Marlin) | 26 GB | 92.6% | BF16 KV cache |
-| `nvfp4` W4A4 (CUTLASS FP4), 512 calib samples | 26 GB | 84.2% | FP8 KV cache, ~2x KV headroom |
-
-Qwen2.5-1.5B-Instruct, **Jetson AGX Thor** (stock `vllm/vllm-openai:v0.27.1`,
-120W mode, BF16 KV cache, Triton attention, max length 4096, 512 wikitext-2
-calibration samples, perplexity on 64 wikitext-2 test chunks; verified
-end to end 2026-10-27):
-
-| Variant | Size | Perplexity | vLLM tok/s (1 / 8 concurrent) | Kernel |
-|---|---|---|---|---|
-| BF16 | 3.1 GB | 12.49 | 71 / 537 | |
-| `fp8` | 1.7 GB | 12.68 (+1.5%) | 111 / 824 | FlashInferFP8ScaledMM (default) |
-| `w4a16_nvfp4` (weight-only FP4) | 1.2 GB | 13.49 (+8%) | 140 / 1029 | Marlin (the only one vLLM uses for it) |
-| `nvfp4` (W4A4, real FP4) | 1.2 GB | 14.51 (+16%) | 142 / 1064 | FlashInferCutlassNvFp4 (default) |
-
-On Thor `w4a16_nvfp4` is about as fast as W4A4 (decode is bandwidth-bound,
-and both read the same 4-bit weights) at half the accuracy cost. So it's the
-right default, and W4A4's real FP4 math only pays off when prefill or large
-batches make the GEMMs compute-bound. `w4a16_nvfp4` needs no calibration data
-(its scales come from the weights; the export has no `input_scale`), while
-`fp8` and `nvfp4` calibrate their activation scales on `--dataset`.
-
-Each `hf_ptq.py` run took ~3 minutes on Thor, including model load.
-
-An FP8 export that isn't clearly faster than BF16 on the same GPU, or whose
-perplexity is far off BF16, is worth investigating before reporting.
+Measured BF16/FP8/NVFP4 numbers (RTX 6000 Ada, Jetson AGX Thor) are in `references/reference-results.md`. An FP8 export that isn't clearly faster than BF16 on the same GPU, or whose perplexity is far off BF16, is worth investigating before reporting.
 
 ## Comparing precisions on the same model
 
