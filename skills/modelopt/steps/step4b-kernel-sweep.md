@@ -82,7 +82,8 @@ chose.
 Then serve with the winner for Step 5 and for the user. **If the winner is
 less than ~2% faster than the default at 8 concurrent, call it a tie and keep
 the default** (no `VLLM_DISABLED_KERNELS`), on every platform: a sub-2% gap is
-within run-to-run noise. Otherwise, e.g.:
+within run-to-run noise. The script applies this itself (`--tie 0.02`) and
+prints "Keep vLLM's default" for a tie. Otherwise, e.g.:
 
 ```bash
 docker run ... -e VLLM_DISABLED_KERNELS=CutlassFP8ScaledMMLinearKernel ... <image> ...

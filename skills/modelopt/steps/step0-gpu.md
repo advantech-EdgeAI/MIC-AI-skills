@@ -35,7 +35,8 @@ compute capability 8.7.
 | Compute capability | Architecture | Native low-precision support |
 |---|---|---|
 | 7.5 | Turing | INT8 |
-| 8.0 / 8.6 / 8.9 | Ampere / Ada | INT8, FP8 (4th-gen tensor cores on 8.9/Ada and some 9.0) |
+| 8.0 / 8.6 | Ampere (A100, RTX 30, RTX A-series) | INT8 only. No FP8 tensor cores: FP8 runs weight-only through Marlin (verified on an RTX A5000, 8.6) |
+| 8.9 | Ada (RTX 40, RTX 6000 Ada, L40S) | INT8, FP8 (4th-gen tensor cores) |
 | **8.7** | **Jetson Orin** (Ampere) | INT8 only. **No FP8, no FP4 tensor cores**: FP8 and NVFP4 both run weight-only through Marlin |
 | 9.0 | Hopper | FP8 (native, fast) |
 | 10.0+ | Blackwell (datacenter) | FP8, **NVFP4** (native FP4 tensor cores) |

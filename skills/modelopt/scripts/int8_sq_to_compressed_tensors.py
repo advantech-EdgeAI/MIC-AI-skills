@@ -20,6 +20,7 @@ import sys
 from pathlib import Path
 
 import torch
+from safetensors import safe_open
 from safetensors.torch import load_file, save_file
 
 ACCEPTED = ("W8A8_SQ_PER_CHANNEL", "W8A8", "INT8_WO")
@@ -47,6 +48,25 @@ def read_index(src):
     return {}, shards
 
 
+def key_to_shard(src, shards):
+    """Which shard holds each tensor: a weight and its scales can land in different shards."""
+    m = {}
+    for s in shards:
+        with safe_open(src / s, "pt") as f:
+            m.update({k: s for k in f.keys()})
+    return m
+
+
+def lookup(src, where, t, key):
+    """Tensor `key` from the current shard `t`, else from the shard that holds it; None if absent."""
+    if key in t:
+        return t[key]
+    if key not in where:
+        return None
+    with safe_open(src / where[key], "pt") as f:
+        return f.get_tensor(key)
+
+
 def glob_to_re(glob):
     return "re:^" + re.escape(glob).replace(r"\*", ".*") + "$"
 
@@ -61,6 +81,7 @@ def main(src, dst):
     dst.mkdir(parents=True, exist_ok=False)
 
     index, shards = read_index(src)
+    where = key_to_shard(src, shards)
     new_map, n_q = {}, 0
     for shard in shards:
         t = load_file(src / shard)
@@ -68,15 +89,20 @@ def main(src, dst):
         for k, v in t.items():
             if k.endswith(".weight") and v.dtype == torch.int8:
                 base = k[: -len(".weight")]
-                pqs = t.get(base + ".pre_quant_scale")
+                pqs = lookup(src, where, t, base + ".pre_quant_scale")
                 if pqs is None:
                     pqs = torch.ones(v.shape[1])  # hf_ptq folds it into the preceding norm
-                out[k], out[base + ".weight_scale"] = requantize(v, t[base + ".weight_scale"], pqs)
+                w_scale = lookup(src, where, t, base + ".weight_scale")
+                if w_scale is None:
+                    sys.exit(f"{base}: int8 weight without a weight_scale — is this really a ModelOpt INT8 export?")
+                out[k], out[base + ".weight_scale"] = requantize(v, w_scale, pqs)
                 n_q += 1
             elif k.endswith((".weight_scale", ".input_scale", ".pre_quant_scale")):
                 continue  # replaced above / dropped (dynamic activations)
             else:
                 out[k] = v
+        if not out:
+            continue  # held only scales, now folded into other shards
         save_file(out, dst / shard, metadata={"format": "pt"})
         new_map.update({k: shard for k in out})
         print(f"{shard}: {len(out)} tensors", flush=True)

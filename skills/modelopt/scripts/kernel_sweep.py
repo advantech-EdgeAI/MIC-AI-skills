@@ -162,6 +162,8 @@ def main():
     p.add_argument("--client-container", help="run bench.py/ppl.py in this running container (e.g. modelopt) "
                    "instead of the host's Python")
     p.add_argument("--ppl-size", type=int, default=64)
+    p.add_argument("--tie", type=float, default=0.02, help="a winner less than this fraction faster than "
+                   "the default at 8 concurrent counts as a tie, and the default is kept (run-to-run noise)")
     p.add_argument("--image", required=True, help="the same <image> used in Steps 3-5")
     p.add_argument("--hf-cache", default=os.path.realpath(os.path.expanduser("~/.cache/huggingface")))
     p.add_argument("--datasets-cache", default="/tmp/kernel_sweep_dscache")
@@ -238,6 +240,11 @@ def main():
     if ok:
         best = max(ok, key=lambda r: r["concurrent"])
         print(f"\nFastest at 8 concurrent with perplexity within 1% of default: {best['kernel']}")
+        dflt = next((r for r in ok if r["kernel"] == default["kernel"]), None)
+        if dflt and best is not dflt and best["concurrent"] < dflt["concurrent"] * (1 + a.tie):
+            gain = 100 * (best["concurrent"] / dflt["concurrent"] - 1)
+            print(f"Only {gain:.1f}% faster than the default (< {100 * a.tie:.0f}%): a tie within run-to-run noise.")
+            best = dflt
         if best["kernel"] != default["kernel"]:
             supported = {k for k, ok, _ in rows if ok}
             ahead = [n for n in names[:names.index(best["kernel"])] if n in supported]
