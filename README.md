@@ -69,6 +69,8 @@ MIC-AI-skills/
 └── skills/
     ├── modelopt/
     │   ├── SKILL.md
+    │   ├── steps/
+    │   ├── references/
     │   └── scripts/
     └── totrt/
         ├── SKILL.md
@@ -77,4 +79,4 @@ MIC-AI-skills/
         └── scripts/
 ```
 
-To add a skill, create `skills/<skill-name>/SKILL.md` with `name` and `description` frontmatter, put helpers in `scripts/` and long documents in `references/`, then add a row to the table above.
+To add a skill, create `skills/<skill-name>/SKILL.md` with `name` and `description` frontmatter, put helpers in `scripts/`, per-step instructions in `steps/` and long documents in `references/`, then add a row to the table above.
