@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Convert a ModelOpt INT8 SmoothQuant (W8A8_SQ_PER_CHANNEL / INT8_WO) export into a
+"""Convert a ModelOpt INT8 SmoothQuant (W8A8_SQ_PER_CHANNEL, or weight-only INT8_WO / W8A16) export into a
 compressed-tensors W8A8 checkpoint that vLLM's compressed-tensors loader can serve.
 
 vLLM's ModelOpt loader rejects W8A8 quant_algos, and vLLM has no per-linear SmoothQuant
@@ -23,7 +23,7 @@ import torch
 from safetensors import safe_open
 from safetensors.torch import load_file, save_file
 
-ACCEPTED = ("W8A8_SQ_PER_CHANNEL", "W8A8", "INT8_WO")
+ACCEPTED = ("W8A8_SQ_PER_CHANNEL", "W8A8", "INT8_WO", "W8A16")
 # Kept in FP16 by vLLM; merged with the export's own exclude_modules.
 ALWAYS_IGNORE = ["re:.*visual.*", "re:.*lm_head.*", "re:.*embed_tokens.*",
                  "re:.*conv1d.*", "re:.*in_proj_a$", "re:.*in_proj_b$", "re:.*in_proj_ba$"]
@@ -34,6 +34,21 @@ def requantize(q, w_scale, pqs):
     scale = w.abs().amax(dim=1, keepdim=True).clamp(min=1e-12) / 127.0
     q_new = torch.round(w / scale).clamp(-128, 127).to(torch.int8)
     return q_new.cpu(), scale.to(torch.float16).cpu()
+
+
+def pack_w8(q_int8):
+    """Weight-only path: signed int8 [out, in] -> compressed-tensors "pack-quantized" int32
+    [out, in/4]. Values are stored offset by +128 (vLLM decodes them as uint8b128), four per
+    word along the input dim, element j in bits 8*(j%4)."""
+    k = q_int8.shape[1]
+    if k % 4:
+        sys.exit(f"input dim {k} not divisible by 4; can't pack 8-bit weights into int32")
+    u = (q_int8.to(torch.int64) + 128) & 0xFF
+    res = torch.zeros((u.shape[0], k // 4), dtype=torch.int64)
+    for i in range(4):
+        res |= u[:, i::4] << (8 * i)
+    return res.to(torch.uint32).view(torch.int32) if hasattr(torch, "uint32") else \
+        torch.where(res >= 2**31, res - 2**32, res).to(torch.int32)
 
 
 def read_index(src):
@@ -77,7 +92,7 @@ def main(src, dst):
     algo = q.get("quant_algo")
     if algo not in ACCEPTED:
         sys.exit(f"expected quant_algo in {ACCEPTED}, got {algo}")
-    weight_only = algo == "INT8_WO"  # no activation quantization at all
+    weight_only = algo in ("INT8_WO", "W8A16")  # no activation quantization (0.45 int8_wo exports W8A16)
     dst.mkdir(parents=True, exist_ok=False)
 
     index, shards = read_index(src)
@@ -95,7 +110,13 @@ def main(src, dst):
                 w_scale = lookup(src, where, t, base + ".weight_scale")
                 if w_scale is None:
                     sys.exit(f"{base}: int8 weight without a weight_scale — is this really a ModelOpt INT8 export?")
-                out[k], out[base + ".weight_scale"] = requantize(v, w_scale, pqs)
+                q_new, scale = requantize(v, w_scale, pqs)
+                if weight_only:  # W8A16: vLLM's WNA16 path wants packed weights
+                    out[base + ".weight_packed"] = pack_w8(q_new)
+                    out[base + ".weight_shape"] = torch.tensor(list(v.shape), dtype=torch.int32)
+                else:
+                    out[k] = q_new
+                out[base + ".weight_scale"] = scale
                 n_q += 1
             elif k.endswith((".weight_scale", ".input_scale", ".pre_quant_scale")):
                 continue  # replaced above / dropped (dynamic activations)
@@ -115,7 +136,8 @@ def main(src, dst):
     cfg.pop("quantization_config", None)
     cfg["quantization_config"] = {
         "quant_method": "compressed-tensors",
-        "format": "int-quantized",
+        # int-quantized implies quantized activations in vLLM; weight-only INT8 is pack-quantized (WNA16)
+        "format": "pack-quantized" if weight_only else "int-quantized",
         "quantization_status": "compressed",
         "config_groups": {"group_0": {
             "targets": ["Linear"],

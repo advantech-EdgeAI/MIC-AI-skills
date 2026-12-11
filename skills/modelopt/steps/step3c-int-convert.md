@@ -2,7 +2,7 @@
 
 Part of the `modelopt` skill: read `SKILL.md` first. Paths such as `scripts/…` and `references/…` are relative to the skill directory (`<skill-dir>`).
 
-Only for `int8_sq` / `int8_weight_only` / `int4_awq` exports that will be
+Only for `int8_sq` / `int8_wo` / `int4_awq` exports that will be
 served by vLLM. FP8/NVFP4 exports load natively — skip this step for them.
 The ModelOpt loader rejects the INT `quant_algo`s (Step 2's trap), but vLLM's
 *compressed-tensors* loader takes the same math; the bundled converter rewrites

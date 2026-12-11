@@ -1,6 +1,6 @@
 ---
 name: modelopt
-description: Quantize an LLM or VLM checkpoint with NVIDIA's Model Optimizer (ModelOpt) and serve it with vLLM, end to end, verifying speed and accuracy against BF16. Use this whenever the user asks to quantize, compress, shrink, or speed up a model (e.g. "quantize this model to FP8", "make this smaller for a 48GB card", "try INT4 on this checkpoint"), mentions ModelOpt/modelopt/mtq/hf_ptq, or wants a precision/throughput/accuracy comparison across BF16/FP8/INT4/NVFP4 variants of the same model. Works on x86-64 Ubuntu workstations/servers with discrete GPUs and on NVIDIA Jetson (AGX Thor, AGX Orin; aarch64, unified memory). Everything runs inside a Docker container from the vllm/vllm-openai image, never in the host's Python. Also trigger if the user reports a quantized model behaving strangely (garbage output, huge perplexity) or a vLLM serving error mentioning "modelopt", "quant_algo", or a quantization ValidationError. For turning the quantized checkpoint into a TensorRT engine afterwards, hand off to the totrt skill.
+description: Quantize an LLM or VLM checkpoint with NVIDIA's Model Optimizer (ModelOpt) and serve it with vLLM, end to end, verifying speed and accuracy against BF16. Use this whenever the user asks to quantize, compress, shrink, or speed up a model (e.g. "quantize this model to FP8", "make this smaller for a 48GB card", "try INT4 on this checkpoint"), mentions ModelOpt/modelopt/mtq/hf_ptq, or wants a BF16/FP8/INT4/NVFP4 comparison of one model. Runs in Docker (vllm/vllm-openai image) on x86-64 discrete GPUs and NVIDIA Jetson (AGX Thor, AGX Orin). Also trigger if a quantized model misbehaves (garbage output, huge perplexity) or vLLM errors mention "modelopt", "quant_algo", or a quantization ValidationError. For a TensorRT engine afterwards, hand off to the totrt skill.
 version: 0.1.0
 metadata:
   tags: [jetson, thor, orin, quantization, modelopt, vllm]
@@ -116,7 +116,7 @@ checkpoint plus a stage table, e.g.:
 | 2 | Input confirmation | ✅ |
 | ... | ... | ⏳ running / pending |
 
-Claude Code has no UI progress bar, so this is the replacement: it keeps a
+Agent UIs don't show a progress bar for a run like this, so this is the replacement: it keeps a
 long run legible, makes a stall obvious, and shows which fallback is active.
 Update it at stage boundaries (download, container/preflight, quantization
 start and finish, export validation, each serve, each measurement, kernel

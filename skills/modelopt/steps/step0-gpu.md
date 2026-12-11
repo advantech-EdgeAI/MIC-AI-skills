@@ -50,6 +50,14 @@ fallback kernel (see the W4A16 note in Step 2) and buys you no speed, only a
 smaller checkpoint. If the GPU is Ada/Hopper, **FP8 is almost always the one
 to recommend** (the user still makes the call).
 
+On a discrete GPU, reach for 4-bit mainly when
+VRAM is the actual constraint (e.g. fitting on a single card that BF16/FP8
+doesn't fit on). Be precise about speed: at small batch sizes decoding is
+limited by reading weights from memory, so 4-bit weights *are* much faster
+than BF16 even through a software kernel (Qwen3-4B NVFP4 via Marlin: 2.2x
+BF16). What they don't beat is FP8: on Qwen3.8-27B, `w4a16_nvfp4` tied FP8 for
+single requests and was slower under concurrent load.
+
 **Jetson specifics.** Decode on a Jetson is even more memory-bandwidth-bound
 than on a discrete card (Thor's LPDDR5X: 273GB/s peak; a device memcpy measured
 ~120GB/s on this Thor), so bytes per weight dominate speed and 4-bit pays off more than on
@@ -70,13 +78,7 @@ x86:
   calibration holds the full BF16 model plus activations (27B ≈ 54GB+) in the
   same RAM that serving needs later, so quantization and serving can't run at
   the same time, and any other model server must be stopped first (ask before
-  stopping someone else's container). Reach for 4-bit mainly when
-VRAM is the actual constraint (e.g. fitting on a single card that BF16/FP8
-doesn't fit on). Be precise about speed: at small batch sizes decoding is
-limited by reading weights from memory, so 4-bit weights *are* much faster
-than BF16 even through a software kernel (Qwen3-4B NVFP4 via Marlin: 2.2x
-BF16). What they don't beat is FP8: on Qwen3.8-27B, `w4a16_nvfp4` tied FP8 for
-single requests and was slower under concurrent load.
+  stopping someone else's container).
 
 Pick a GPU nobody else is using if you can. Another process on the same GPU
 cut every throughput number by ~20% in a real run; that matters for Step 5's

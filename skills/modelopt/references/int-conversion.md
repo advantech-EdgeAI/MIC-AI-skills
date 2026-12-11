@@ -13,8 +13,13 @@ Moved from `SKILL.md`; step numbers refer to it.
   always run the Step 5 perplexity check against BF16 before shipping.
 - **INT8:** requantized symmetric per output channel; the static calibrated
   `input_scale` is dropped and activations quantize dynamically per token
-  (real INT8×INT8). `int8_weight_only` exports convert too — they just get
-  `input_activations: null`.
+  (real INT8×INT8). `int8_wo` exports (ModelOpt 0.45 labels them
+  `quant_algo: W8A16`) convert too, but differently: vLLM reads
+  `int-quantized` as "activations quantized" and asserts on a null
+  `input_activations`, so weight-only INT8 is written `pack-quantized`
+  (four int8 per int32, offset +128) and served by Marlin through
+  `CompressedTensorsWNA16`. Verified on Qwen3Guard-Gen-0.6B, RTX A5000:
+  perplexity 5.705 vs BF16 5.628 (+1.4%), 390 / 2489 tok/s vs BF16 343 / 2168.
 - **INT4:** two repacks. ModelOpt packs signed nibbles along the *output* dim
   (`uint8 [out/2, in]`, row 2i = low nibble); compressed-tensors packs along
   the *input* dim (`int32 [out, in/8]`, column j → nibble j%8 of word j//8).
