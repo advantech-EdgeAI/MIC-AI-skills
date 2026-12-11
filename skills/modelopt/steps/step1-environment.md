@@ -93,7 +93,10 @@ docker run -d --name modelopt <gpu-flags> --ipc=host --shm-size 2g \
 `<host-state-dir>` is any host folder that outlives containers (e.g. next to
 the output dir). Mounting the pip cache means a recreated container
 reinstalls ModelOpt from local wheels in minutes instead of re-downloading
-~350MB from PyPI.
+~350MB from PyPI. The cache only works while it is owned by root: if the
+host user created the folder, pip prints `The directory '/root/.cache/pip' ...
+is not owned ... The cache has been disabled` and downloads everything again.
+The install command below chowns it first; don't chown it back to the host user.
 
 **Jetson:** add `--ulimit memlock=-1 --ulimit stack=67108864` (pinned
 host memory is the GPU's memory here). Jetson images built on
@@ -115,7 +118,8 @@ first:
 
 ```bash
 docker exec modelopt bash -lc '
-pip install --dry-run nvidia-modelopt==0.45.0 datasets hf_transfer 2>&1 | grep "Would install"
+chown root:root /root/.cache/pip   # pip running as root ignores a cache it does not own
+pip install --dry-run nvidia-modelopt==0.45.0 accelerate datasets hf_transfer 2>&1 | grep "Would install"
 # must not list torch / torchvision / nvidia-cudnn / nvidia-cublas. A small
 # nvidia-nccl-cu13 downgrade (2.30.7 -> 2.29.7) is expected and harmless for
 # calibration (x86); it is one reason serving uses a fresh container. On a
@@ -123,7 +127,7 @@ pip install --dry-run nvidia-modelopt==0.45.0 datasets hf_transfer 2>&1 | grep "
 # dry-run listing torch means pip would replace it with a PyPI wheel that has
 # no Jetson kernels: stop and pin a ModelOpt version that accepts that torch.
 # Slow (see the timing note below): start the Step 5 BF16 baseline meanwhile.
-pip install -q --retries 10 --timeout 30 nvidia-modelopt==0.45.0 datasets hf_transfer
+pip install -q --retries 10 --timeout 30 nvidia-modelopt==0.45.0 accelerate datasets hf_transfer
 command -v git >/dev/null || (apt-get update -qq && apt-get install -y -qq git)
 git clone -q --depth 1 --branch 0.45.0 https://github.com/NVIDIA/Model-Optimizer.git /opt/Model-Optimizer
 grep -v "^flash-attn" /opt/Model-Optimizer/examples/llm_ptq/requirements.txt > /tmp/reqs.txt
@@ -131,4 +135,4 @@ pip install -q --retries 10 --timeout 30 -r /tmp/reqs.txt
 python3 -c "import torch, modelopt, transformers; print(torch.__version__, modelopt.__version__, transformers.__version__)"'
 ```
 
-Expect 3–40 minutes depending on PyPI speed. Run it in the background and do the Step 5 BF16 baseline meanwhile in its own `vllm-serve` container; **stop that server (`docker stop vllm-serve`) before Step 3**. Clone the Model-Optimizer repo at the tag matching the installed `nvidia-modelopt`. `flash-attn` is skipped on purpose; `hf_ptq.py` gets `--attn_implementation sdpa`. Import warnings (`Failed to import modelopt vllm plugin`, `transformers X is not tested`) are harmless. If the install stalls or you need to know why this image is used, see `references/troubleshooting.md` ("Slow or stalled ModelOpt installs").
+Expect 3–40 minutes depending on PyPI speed. Run it in the background and do the Step 5 BF16 baseline meanwhile in its own `vllm-serve` container; **stop that server (`docker stop vllm-serve`) before Step 3**. Clone the Model-Optimizer repo at the tag matching the installed `nvidia-modelopt`. `flash-attn` is skipped on purpose; `hf_ptq.py` gets `--attn_implementation sdpa`. `accelerate` is listed because `hf_ptq.py` imports it but `llm_ptq/requirements.txt` doesn't, and not every image ships it (`ModuleNotFoundError: No module named 'accelerate'` otherwise). Import warnings (`Failed to import modelopt vllm plugin`, `transformers X is not tested`) are harmless. If the install stalls or you need to know why this image is used, see `references/troubleshooting.md` ("Slow or stalled ModelOpt installs").

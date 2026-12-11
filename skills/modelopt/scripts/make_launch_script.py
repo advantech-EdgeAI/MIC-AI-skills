@@ -71,7 +71,7 @@ until curl -sf "localhost:$PORT/v1/models" >/dev/null; do
   sleep 5
 done
 echo "ready in $(( $(date +%s) - s ))s on http://localhost:$PORT/v1 (model name: $SERVED_NAME)"
-docker logs "$CONTAINER" 2>&1 | grep -oE "Detected ModelOpt [^ ]+ checkpoint|(Selected|Using) [A-Za-z0-9]+Kernel[^,]*" | sort -u
+docker logs "$CONTAINER" 2>&1 | grep -oE "Detected ModelOpt [^ ]+ checkpoint|quantization=[A-Za-z0-9_-]+|(Selected|Using) [A-Za-z0-9]+Kernel[^,]*" | sort -u
 cat <<EOF
 try it:
   curl -s localhost:$PORT/v1/chat/completions -H "Content-Type: application/json" \\

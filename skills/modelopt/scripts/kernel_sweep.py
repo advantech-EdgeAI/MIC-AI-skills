@@ -70,6 +70,31 @@ def list_tables(a):
     return json.loads(line[len("TABLES="):])
 
 
+def is_block_scaled(d):
+    """True if the checkpoint uses block-scaled weights (e.g. FP8 128x128), from either config file."""
+    q = Path(d, "hf_quant_config.json")
+    if q.exists():
+        algo = json.loads(q.read_text())["quantization"].get("quant_algo") or ""
+        return "PB" in algo or "BLOCK" in algo.upper()
+    c = Path(d, "config.json")
+    qc = json.loads(c.read_text()).get("quantization_config", {}) if c.exists() else {}
+    if qc.get("weight_block_size"):
+        return True
+    groups = qc.get("config_groups", {}).values()
+    return any((g.get("weights") or {}).get("strategy") == "block" for g in groups)
+
+
+def pick_table(tables, kernel, block):
+    """The kernel table vLLM chose `kernel` from. A kernel such as Marlin sits in several tables;
+    prefer the one matching the checkpoint's scaling (block vs per-tensor/channel), and the full
+    table over the weight-only one, which is only used to label results."""
+    hits = [n for n, r in tables.items() if n != "_POSSIBLE_KERNELS" and any(k == kernel for k, _, _ in r)]
+    if not hits:
+        return None
+    hits.sort(key=lambda n: (("BLOCK" in n) != block, n == "_POSSIBLE_WFP8A16_KERNELS", n))
+    return hits[0]
+
+
 def serve_and_measure(a, disabled, label):
     name = "kernel-sweep-" + re.sub(r"[^a-zA-Z0-9_.-]", "-", label)  # one kept container per kernel
     sh(f"docker rm -f {name}")
@@ -159,11 +184,11 @@ def main():
         sys.exit(f"Default server failed: {default['error']}")
     tables = list_tables(a)
     table_name, rows = None, None
+    block = is_block_scaled(Path(a.checkpoint_dir, a.name))
     for k in default["found"]:
-        hit = next(((n, r) for n, r in tables.items() if n != "_POSSIBLE_KERNELS"
-                    and any(name == k for name, _, _ in r)), None)
+        hit = pick_table(tables, k, block)
         if hit:
-            (table_name, rows), default["kernel"] = hit, k
+            table_name, rows, default["kernel"] = hit, tables[hit], k
             break
     if not rows:
         sys.exit(f"None of the kernels in the log ({default['found']}) are in a GEMM kernel table")
@@ -208,6 +233,8 @@ def main():
         print(f"| {r['label']} | {r['single']} | {r['concurrent']} | {r['ppl']} | {note} |")
     ok = [r for r in results if not r.get("error") and r["concurrent"] and r["ppl"]
           and r["kernel"] not in weight_only and (base_ppl is None or r["ppl"] <= base_ppl * 1.01)]
+    keep = (f"Keep vLLM's default (still serve with -e VLLM_DISABLED_KERNELS={','.join(a.base_disabled)})."
+            if a.base_disabled else "Keep vLLM's default.")
     if ok:
         best = max(ok, key=lambda r: r["concurrent"])
         print(f"\nFastest at 8 concurrent with perplexity within 1% of default: {best['kernel']}")
@@ -215,10 +242,11 @@ def main():
             supported = {k for k, ok, _ in rows if ok}
             ahead = [n for n in names[:names.index(best["kernel"])] if n in supported]
             print(f"Serve with: -e VLLM_DISABLED_KERNELS={','.join(dict.fromkeys(a.base_disabled + ahead))}")
-        elif a.base_disabled:
-            print(f"Keep vLLM's default (still serve with -e VLLM_DISABLED_KERNELS={','.join(a.base_disabled)}).")
         else:
-            print("Keep vLLM's default.")
+            print(keep)
+    else:
+        print("\nNo kernel ran the checkpoint's own precision (all failed, unsupported on this GPU, or "
+              "weight-only with BF16 activations), so there is nothing to choose between. " + keep)
     if a.out:
         Path(a.out).write_text(json.dumps({"table": table_name, "results": results}, indent=2))
 

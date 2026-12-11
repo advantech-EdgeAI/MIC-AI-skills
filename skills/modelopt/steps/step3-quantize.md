@@ -25,7 +25,11 @@ offline:
 
 1. **Pass the model's local snapshot path**, not its repo ID, once it's in the
    cache. A model that isn't cached yet has to be downloaded once while the
-   Hub is reachable (`hf download <repo>` in the container).
+   Hub is reachable (`hf download <repo>` in the container). Anything
+   downloaded inside the container (models, datasets, or `--dataset
+   cnn_dailymail` streaming) lands root-owned in the user's shared HF cache, so
+   give it back afterwards:
+   `docker exec modelopt chown -R $(id -u):$(id -g) /root/.cache/huggingface`.
    ```bash
    docker exec modelopt bash -c 'ls -d /root/.cache/huggingface/hub/models--<Org>--<Name>/snapshots/*/'
    ```

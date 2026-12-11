@@ -48,8 +48,8 @@ and a host pip cache at `/root/.cache/pip`. If the old container had no
 mounted pip cache, seed the new one before installing:
 `docker cp modelopt-old-<date>:/root/.cache/pip - | docker cp - modelopt:/root/.cache/`
 (on a ~55KB/s PyPI day this turned a 28+ minute install into 5 minutes), then
-`docker exec modelopt chown -R $(id -u):$(id -g) /root/.cache/pip` so the host
-user can manage it. If the old container's `/opt/Model-Optimizer` is at the same
+`docker exec modelopt chown -R root:root /root/.cache/pip` (pip running as
+root disables a cache it doesn't own, so don't hand it to the host user). If the old container's `/opt/Model-Optimizer` is at the same
 tag (`docker exec modelopt-old-<date> git -C /opt/Model-Optimizer describe --tags`),
 copy it too instead of cloning: `docker cp modelopt-old-<date>:/opt/Model-Optimizer - | docker cp - modelopt:/opt/`
 (the clone took 7 of 9 install minutes on a slow-GitHub day). Never write the export to the old mount because it's
