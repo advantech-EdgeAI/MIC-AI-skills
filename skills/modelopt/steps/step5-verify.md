@@ -52,8 +52,8 @@ HF_DATASETS_CACHE=<scratch dir> python3 <skill-dir>/scripts/ppl.py --url http://
   The eval parquet has to be under a mount of that container (e.g. copy it
   into `<host-output-dir>/data/`). Step 4b does the same with
   `--client-container modelopt`. A host venv also works, but it means
-  downloading these packages a second time: on a slow PyPI day that took
-  over 30 minutes on the Jetson (the first attempt failed). Point
+  downloading these packages a second time, which can take over half an hour
+  when PyPI is slow. Point
   `HF_DATASETS_CACHE` at a scratch directory: the shared HF datasets cache can
   hold root-owned lock files from containers (`PermissionError` on a `.lock`).
   Pass the parquet path rather than a dataset name, so nothing touches the Hub.

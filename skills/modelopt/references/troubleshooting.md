@@ -46,13 +46,13 @@ modelopt-old-<date>` keeps it intact, and the user can delete it later. Mount
 a host directory at `/opt/venvs` on the new container so this doesn't repeat,
 and a host pip cache at `/root/.cache/pip`. If the old container had no
 mounted pip cache, seed the new one before installing:
-`docker cp modelopt-old-<date>:/root/.cache/pip - | docker cp - modelopt:/root/.cache/`
-(on a ~55KB/s PyPI day this turned a 28+ minute install into 5 minutes), then
+`docker cp modelopt-old-<date>:/root/.cache/pip - | docker cp - modelopt:/root/.cache/` (on a slow PyPI day this
+cuts the install from half an hour to minutes), then
 `docker exec modelopt chown -R root:root /root/.cache/pip` (pip running as
 root disables a cache it doesn't own, so don't hand it to the host user). If the old container's `/opt/Model-Optimizer` is at the same
 tag (`docker exec modelopt-old-<date> git -C /opt/Model-Optimizer describe --tags`),
 copy it too instead of cloning: `docker cp modelopt-old-<date>:/opt/Model-Optimizer - | docker cp - modelopt:/opt/`
-(the clone took 7 of 9 install minutes on a slow-GitHub day). Never write the export to the old mount because it's
+(the clone can be most of the install time when GitHub is slow). Never write the export to the old mount because it's
 already there. A container that has been up for
 days can lose the GPU: `nvidia-smi` inside it fails with `Failed to initialize
 NVML: Unknown Error` and torch reports no CUDA. This happens when the host
@@ -61,10 +61,9 @@ everything installed in the container.
 
 ## Slow or stalled ModelOpt installs
 
-Expect 3–40 minutes depending on PyPI speed (17 and 38 minutes measured on
-different days). Run it in the background and do the Step 5 BF16 baseline
-serves and measurements in the meantime, in their own `vllm-serve` container
-(PyPI ran at ~900KB/s on one day). **Stop that server (`docker stop vllm-serve`)
+Expect 3–40 minutes depending on PyPI speed (measured times in
+[field-notes.md](field-notes.md)). Run it in the background and do the Step 5 BF16 baseline
+serves and measurements in the meantime, in their own `vllm-serve` container. **Stop that server (`docker stop vllm-serve`)
 before Step 3**: at `--gpu-memory-utilization 0.8` it holds ~38GB of a 48GB
 card, leaving too little to load the BF16 model and calibrate. Clone the Model-Optimizer repo at the tag matching
 the installed `nvidia-modelopt` (mismatched tags can mean different CLI args or

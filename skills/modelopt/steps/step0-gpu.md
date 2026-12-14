@@ -59,8 +59,7 @@ BF16). What they don't beat is FP8: on Qwen3.8-27B, `w4a16_nvfp4` tied FP8 for
 single requests and was slower under concurrent load.
 
 **Jetson specifics.** Decode on a Jetson is even more memory-bandwidth-bound
-than on a discrete card (Thor's LPDDR5X: 273GB/s peak; a device memcpy measured
-~120GB/s on this Thor), so bytes per weight dominate speed and 4-bit pays off more than on
+than on a discrete card (Thor's LPDDR5X: 273GB/s peak, ~120GB/s measured in practice), so bytes per weight dominate speed and 4-bit pays off more than on
 x86:
 
 - **Thor:** recommend `w4a16_nvfp4` by default. It measured lossless on

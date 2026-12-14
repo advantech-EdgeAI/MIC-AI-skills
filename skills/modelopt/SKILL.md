@@ -29,10 +29,8 @@ Step 0 / Step 1:
 | FlashInfer | works | works if the image has `nvcc` (stock `v0.27.1` does); some Jetson builds don't, and then FlashInfer kernels must be disabled (Step 4) |
 | Speed reference | driver/clocks fixed | power mode matters: check `nvpmodel -q` before benchmarking (Step 5) |
 
-Version set used for the 2026-10-28 x86 run: `vllm/vllm-openai:v0.32.0`,
-torch 2.13.0+cu130, transformers 5.19.0, `nvidia-modelopt==0.45.0`. The
-reference sweeps at the end of this skill were measured on `v0.27.1`; keep
-that label rather than retroactively attributing them to 0.32.
+The version sets this skill was verified with, and other dated
+observations, are in [references/field-notes.md](references/field-notes.md).
 
 The output is a quantized Hugging Face–format checkpoint. It's the main
 artifact: vLLM serves it directly, and the `totrt` skill can turn it into a
@@ -60,6 +58,7 @@ Read a `references/` file only when its case comes up:
 | `references/vla-quantization.md` | Step 3b: VLAs and other models `hf_ptq.py` can't load |
 | `references/int-conversion.md` | Step 3c: what the INT8/INT4 converters do |
 | `references/reference-results.md` | measured sweeps and BF16/FP8/NVFP4 comparisons to quote or sanity-check against |
+| `references/field-notes.md` | verified version sets, dated install times and other one-machine observations |
 
 **Everything runs in Docker, never on the host.** Quantization (`hf_ptq.py`,
 `mtq.quantize()`) runs in the `modelopt` container and serving runs in a

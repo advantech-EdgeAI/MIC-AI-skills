@@ -42,8 +42,7 @@ docker exec modelopt python3 -c "import sys; from vllm.model_executor.models.reg
 backend, which only handles models whose every token mixer is attention.
 Conv, Mamba or linear-attention layers fail at serve time with `Layer 0
 (conv) does not dispatch through the Transformers attention interface`
-(LiquidAI LFM3 on vLLM 0.32, which wasn't on vLLM `main` either as of
-2026-10-29). Settle it with a 2-minute BF16 serve: the Step 4 command
+(seen with LiquidAI LFM3 on vLLM 0.32). Settle it with a 2-minute BF16 serve: the Step 4 command
 pointed at the original snapshot path. **If BF16 doesn't serve, the export
 won't either. Stop here and tell the user, before spending time on
 calibration.** Their options: wait for vLLM support, serve with another

@@ -42,10 +42,9 @@ x = torch.randn(1024, 1024, device='cuda', dtype=torch.bfloat16); print('matmul 
 import shutil; print('nvcc:', shutil.which('nvcc'))"
 ```
 
-Stock `vllm/vllm-openai:v0.27.1` passes this on Thor (verified 2026-10-27:
-torch 2.13.0+cu130, arch list `sm_80 … sm_110 sm_120`, `nvcc` present; the
-arm64 image is 33GB on disk). `v0.32.0` has not been verified on Thor, so use
-`v0.27.1` there unless the 0.32.0 preflight also passes.
+On Thor, stock `vllm/vllm-openai:v0.27.1` passes this; `v0.32.0` has not
+been verified there, so use `v0.27.1` unless the 0.32.0 preflight also passes
+(details in [field-notes.md](../references/field-notes.md)).
 
 `no kernel image is available for execution on the device` (or an arch list
 with nothing at or below the GPU's capability and no PTX) means this image
