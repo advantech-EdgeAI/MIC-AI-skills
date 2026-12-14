@@ -71,7 +71,7 @@ until curl -sf "localhost:$PORT/v1/models" >/dev/null; do
   sleep 5
 done
 echo "ready in $(( $(date +%s) - s ))s on http://localhost:$PORT/v1 (model name: $SERVED_NAME)"
-docker logs "$CONTAINER" 2>&1 | grep -oE "Detected ModelOpt [^ ]+ checkpoint|(Selected|Using) [A-Za-z0-9]+Kernel[^,]*" | sort -u
+docker logs "$CONTAINER" 2>&1 | grep -oE "Detected ModelOpt [^ ]+ checkpoint|quantization=[A-Za-z0-9_-]+|(Selected|Using) [A-Za-z0-9]+Kernel[^,]*" | sort -u
 cat <<EOF
 try it:
   curl -s localhost:$PORT/v1/chat/completions -H "Content-Type: application/json" \\
@@ -81,9 +81,31 @@ EOF
 """
 
 
+def read_quant(d):
+    """(quant label, KV cache label) for a ModelOpt export or a Step 3c compressed-tensors dir.
+
+    The 3c converters drop hf_quant_config.json and put the scheme in config.json instead."""
+    hq = d / "hf_quant_config.json"
+    if hq.exists():
+        q = json.loads(hq.read_text())["quantization"]
+        return q.get("quant_algo"), q.get("kv_cache_quant_algo") or "BF16"
+    cfg = d / "config.json"
+    qc = json.loads(cfg.read_text()).get("quantization_config") if cfg.exists() else None
+    if not qc:
+        raise SystemExit(f"{d}: no hf_quant_config.json and no quantization_config in config.json; "
+                         "is this a quantized export?")
+    if qc.get("quant_method") == "compressed-tensors":
+        g = next(iter(qc.get("config_groups", {}).values()), {})
+        w, act = g.get("weights") or {}, g.get("input_activations")
+        label = f"compressed-tensors W{w.get('num_bits', '?')}A{act.get('num_bits') if act else 16}"
+    else:
+        label = qc.get("quant_algo") or qc.get("quant_method")
+    return label, "BF16" if not qc.get("kv_cache_scheme") else str(qc["kv_cache_scheme"].get("num_bits", "?")) + "-bit"
+
+
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--export-dir", required=True, help="host path of the quantized export (has hf_quant_config.json)")
+    p.add_argument("--export-dir", required=True, help="host path of the quantized export, or of a Step 3c -ct dir")
     p.add_argument("--image", required=True, help="the same <image> used in Steps 3-5")
     p.add_argument("--port", default="8000")
     p.add_argument("--max-model-len", required=True)
@@ -102,7 +124,7 @@ def main():
     a = p.parse_args()
 
     d = Path(a.export_dir).resolve()
-    q = json.loads((d / "hf_quant_config.json").read_text())["quantization"]
+    quant_algo, kv = read_quant(d)
     served = a.served_name or d.name
     gpu_flags = a.gpu_flags or ("--runtime=nvidia --gpus all" if IS_JETSON else f"--gpus '\"device={a.gpu}\"'")
     env = [e for e in a.env]
@@ -114,8 +136,8 @@ def main():
 
     from datetime import date
     script = TEMPLATE.format(
-        date=date.today().isoformat(), quant_algo=q.get("quant_algo"),
-        kv=q.get("kv_cache_quant_algo") or "BF16", platform="Jetson" if IS_JETSON else "x86",
+        date=date.today().isoformat(), quant_algo=quant_algo,
+        kv=kv, platform="Jetson" if IS_JETSON else "x86",
         image=a.image, container=a.container or f"vllm-{served}", served_name=served, port=a.port,
         gpu_mem=a.gpu_memory_utilization, max_len=a.max_model_len,
         cache=a.cache_dir or str(d.parent / ".vllm-cache"),

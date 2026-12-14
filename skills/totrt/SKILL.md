@@ -1,6 +1,6 @@
 ---
 name: totrt
-description: Convert an LLM, VLM or VLA checkpoint into TensorRT engines with NVIDIA TensorRT Edge-LLM (trtedge export → llm_build / visual_build), on Jetson (Thor, Orin) or a discrete GPU, then tune which GEMM kernel each module uses, including separate kernels for short (<4K) and long (≥4K) prefill. Use when the user asks to build, convert to or optimize a TensorRT / TRT engine, mentions llm_build, trtexec, Edge-LLM, engine shapes, tactics or kernel selection, or hands over a quantized checkpoint from /modelopt (int8_sq, int4_awq, fp8, nvfp4) or an ONNX export. Covers vision and language towers as separate engines, MTP speculative decoding, per-layer profiling and batch-1 latency/memory measurement.
+description: Convert an LLM, VLM or VLA checkpoint into TensorRT engines with NVIDIA TensorRT Edge-LLM (trtedge export → llm_build / visual_build), on Jetson (Thor, Orin) or a discrete GPU, then tune which GEMM kernel each module uses, including separate kernels for short (<4K) and long (≥4K) prefill. Use when the user asks to build, convert to or optimize a TensorRT / TRT engine, mentions llm_build, trtexec, Edge-LLM, engine shapes, tactics or kernel selection, or hands over a quantized checkpoint from /modelopt (fp8 and nvfp4 export directly; for int8_sq and int4_awq it re-quantizes the BF16 model) or an ONNX export. Covers vision and language towers as separate engines, MTP speculative decoding, per-layer profiling and batch-1 latency/memory measurement.
 version: 0.1.0
 metadata:
   tags: [jetson, thor, orin, tensorrt, edge-llm]
@@ -23,7 +23,8 @@ Same rules as `/modelopt`:
 - Python steps run in a Docker container, never in the host's Python. No `docker run --rm`.
 - The Edge-LLM C++ runtime (`llm_build`, `llm_inference`) is a native build against the host's
   JetPack TensorRT, like `trtexec`. It lives in a source tree and isn't a package install.
-- Downloads are authenticated; nothing is downloaded anonymously.
+- `HF_TOKEN` is only needed for gated or private models (ones you must request access to);
+  public models download without it.
 - Once inputs are confirmed, run end to end without asking "proceed?".
 
 ## Step 0: Confirm inputs (one round)
@@ -31,7 +32,8 @@ Same rules as `/modelopt`:
 Check the platform first (`uname -m`, `/etc/nv_tegra_release`, `nvidia-smi`, `free -g`,
 `nvpmodel -q`), then ask only for what the request leaves open:
 
-- **Source**: a `/modelopt` checkpoint, an existing Edge-LLM ONNX export, or a BF16 model.
+- **Source**: a `/modelopt` checkpoint (`fp8` / `nvfp4` export directly; INT8 / INT4 start from
+  its BF16 model), an existing Edge-LLM ONNX export, or a BF16 model.
 - **Target device.** The engine must be built **on** it. If that's another machine (e.g. an Orin
   with no SSH), the deliverable is the ONNX plus exact build commands, and the dev box only builds
   a validation engine.
@@ -65,8 +67,10 @@ docker exec edgellm trtedge quantize --help
 
 `<gpu-flags>` is `--gpus '"device=<N>"'` on x86, `--runtime=nvidia --gpus all` on Jetson.
 
-**Quantize (skip for an FP16 engine).** `hf_ptq.py` exports from `/modelopt` are for vLLM. For
-INT8 / INT4 engines, quantize from the BF16 model here:
+**Quantize (skip for an FP16 engine, or for an FP8 / NVFP4 checkpoint from `/modelopt`).**
+`/modelopt`'s `fp8` and `nvfp4` exports from `hf_ptq.py` go straight to `trtedge export` below.
+Its `int8_sq` and `int4_awq` exports are laid out for vLLM, so for INT8 / INT4 engines quantize
+from the BF16 model here:
 
 ```bash
 docker exec edgellm trtedge quantize llm --model-dir <BF16 snapshot path> \
@@ -96,8 +100,9 @@ docker exec edgellm chown -R $(id -u):$(id -g) /workspace/out/<ckpt>-onnx
 - No shapes are fixed at export.
 - `--target-sm` only matters for NVFP4. INT8 / INT4 ONNX works on any target.
 - For an FP16 engine, export the BF16 checkpoint directly.
-- A `/modelopt` checkpoint from `hf_ptq.py` is not an Edge-LLM checkpoint. For INT8 / INT4,
-  quantize with `trtedge quantize llm` instead (above), then export.
+- A `/modelopt` `fp8` or `nvfp4` checkpoint from `hf_ptq.py` exports as is. Keep its KV cache
+  BF16 (`--kv_cache_qformat none` in `/modelopt`). For INT8 / INT4, quantize with
+  `trtedge quantize llm` instead (above), then export.
 
 ## Step 2: Build the Edge-LLM runtime on the target (host)
 
@@ -107,9 +112,15 @@ git checkout v0.11.1 && git submodule update --init --recursive    # same versio
 mkdir -p build && cd build
 cmake .. -DCMAKE_BUILD_TYPE=Release -DTRT_PACKAGE_DIR=/usr \
   -DCMAKE_TOOLCHAIN_FILE=cmake/aarch64_linux_toolchain.cmake \
-  -DEMBEDDED_TARGET=<jetson-thor|jetson-orin|igx-thor|gb10> -DCUDA_CTK_VERSION=13.2 -DENABLE_CUTE_DSL=ALL
+  -DEMBEDDED_TARGET=<jetson-thor|jetson-orin|igx-thor|gb10> -DCUDA_CTK_VERSION=<installed CUDA> -DENABLE_CUTE_DSL=ALL
 make -j$(nproc)
 ```
+
+- Keep the toolchain file: it is what applies `EMBEDDED_TARGET` (GPU arch, CUDA dir). Without it
+  the build silently takes the x86 defaults.
+- `<installed CUDA>` is the version `nvcc --version` reports (13.2 on the Thor measured here; 12.6
+  on JetPack 6). The toolchain's defaults (13.0 Thor, 12.6 Orin) pick the CUDA dir, so a wrong
+  version points the build at the wrong toolkit.
 
 - For an x86 GPU, replace the `cmake` line with (`<SM>` = compute capability without the dot, e.g. `86`, `89`, `120`):
   ```bash
@@ -213,7 +224,7 @@ CUTLASS 64×128 1sm wins; Myelin 256×256 there is 1.8× slower on MLP gate/up.
 **5a. Measure first, per module** (minutes, no full build):
 
 ```bash
-python3 scripts/make_int8_gemm_onnx.py gemm_onnx      # edit SHAPES for the model; run where onnx is installed
+python3 scripts/make_int8_gemm_onnx.py gemm_onnx --from-onnx <export>/llm/model.onnx  # shapes read from the export; run where onnx is installed
 scripts/trt_opt_shape_bench.sh gemm_onnx optshape 4096 32768   # host trtexec; -> optshape/opt_shape.csv
 ```
 
